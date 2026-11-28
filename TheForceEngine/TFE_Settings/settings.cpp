@@ -18,6 +18,7 @@
 
 #ifdef __linux__
 #include "linux/steamlnx.h"
+#include <climits>
 #endif
 
 using namespace TFE_IniParser;
