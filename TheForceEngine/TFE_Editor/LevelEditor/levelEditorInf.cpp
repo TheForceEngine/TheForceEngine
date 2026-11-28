@@ -105,6 +105,7 @@ namespace LevelEditor
 
 		bool showAnim = false;
 		bool playAnim = false;
+		bool wasSelecting = false;
 		f32 time = 0.0f;
 	};
 	
@@ -247,11 +248,14 @@ namespace LevelEditor
 		ITRIGGER_SINGLE
 	};
 
+	static Editor_InfItemHistory s_infItemBaseline = {};
 	static InfEditor s_infEditor = {};
 	static InfEditorState s_infEditorState;
+	InfModified s_infModified = {};
 
 	static ImVec2 s_popupPos;
 	static s32 s_restorePos = 0;
+	static u32 s_infClassSerial = 0;
 
 	// Animation
 	static InfSectorMod s_sectorMod = {};
@@ -272,27 +276,9 @@ namespace LevelEditor
 		editor_comboBoxInit();
 	}
 
-	void editor_infDestroy()
+	u32 newInfUniqueId()
 	{
-		s32 count = (s32)s_levelInf.elevator.size();
-		for (s32 i = 0; i < count; i++)
-		{
-			delete s_levelInf.elevator[i];
-		}
-
-		count = (s32)s_levelInf.trigger.size();
-		for (s32 i = 0; i < count; i++)
-		{
-			delete s_levelInf.trigger[i];
-		}
-
-		count = (s32)s_levelInf.teleport.size();
-		for (s32 i = 0; i < count; i++)
-		{
-			delete s_levelInf.teleport[i];
-		}
-
-		editor_infInit();
+		return ++s_infClassSerial;
 	}
 
 	Editor_InfElevator* allocElev(Editor_InfItem* item)
@@ -301,6 +287,7 @@ namespace LevelEditor
 		s_levelInf.elevator.push_back(elev);
 		elev->classId = IIC_ELEVATOR;
 		item->classData.push_back((Editor_InfClass*)elev);
+		elev->uniqueId = newInfUniqueId();
 		return elev;
 	}
 
@@ -310,6 +297,7 @@ namespace LevelEditor
 		s_levelInf.trigger.push_back(trigger);
 		trigger->classId = IIC_TRIGGER;
 		item->classData.push_back((Editor_InfClass*)trigger);
+		trigger->uniqueId = newInfUniqueId();
 		return trigger;
 	}
 
@@ -319,6 +307,7 @@ namespace LevelEditor
 		s_levelInf.teleport.push_back(teleport);
 		teleport->classId = IIC_TELEPORTER;
 		item->classData.push_back((Editor_InfClass*)teleport);
+		teleport->uniqueId = newInfUniqueId();
 		return teleport;
 	}
 
@@ -383,6 +372,22 @@ namespace LevelEditor
 			s_levelInf.teleport[i] = s_levelInf.teleport[i + 1];
 		}
 		s_levelInf.teleport.pop_back();
+	}
+
+	void freeInfClass(Editor_InfClass* infClass)
+	{
+		if (infClass->classId == IIC_ELEVATOR)
+		{
+			freeElevator((Editor_InfElevator*)infClass);
+		}
+		else if (infClass->classId == IIC_TRIGGER)
+		{
+			freeTrigger((Editor_InfTrigger*)infClass);
+		}
+		else if (infClass->classId == IIC_TELEPORTER)
+		{
+			freeTeleporter((Editor_InfTeleporter*)infClass);
+		}
 	}
 		
 	Editor_InfElevator* getElevFromClassData(Editor_InfClass* data)
@@ -560,6 +565,190 @@ namespace LevelEditor
 			client->targetWall = strtol(parenOpen, &endPtr, 10);
 		}
 		client->targetSector = arg;
+	}
+
+	bool isInfElevatorEqual(Editor_InfElevator* lElev, Editor_InfElevator* rElev)
+	{
+		if (lElev->slaves.size() != rElev->slaves.size() ||
+			lElev->stops.size() != rElev->stops.size())
+		{
+			return false;
+		}
+
+		if (lElev->classId != rElev->classId ||
+			lElev->type != rElev->type ||
+			lElev->overrideSet != rElev->overrideSet ||
+			lElev->start != rElev->start ||
+			lElev->speed != rElev->speed ||
+			lElev->angle != rElev->angle ||
+			lElev->flags != rElev->flags ||
+			(lElev->key[0] != rElev->key[0] || lElev->key[1] != rElev->key[1]) ||
+			(lElev->center.x != rElev->center.x || lElev->center.z != rElev->center.z) ||
+			(lElev->sounds[0] != rElev->sounds[0] || lElev->sounds[1] != rElev->sounds[1] || lElev->sounds[2] != rElev->sounds[2]) ||
+			lElev->master != rElev->master ||
+			lElev->eventMask != rElev->eventMask ||
+			lElev->entityMask != rElev->entityMask)
+		{
+			return false;
+		}
+
+		for (size_t j = 0; j < lElev->slaves.size(); j++)
+		{
+			if (lElev->slaves[j].name != rElev->slaves[j].name ||
+				lElev->slaves[j].angleOffset != rElev->slaves[j].angleOffset)
+			{
+				return false;
+			}
+		}
+
+		for (size_t j = 0; j < lElev->stops.size(); j++)
+		{
+			Editor_InfStop* lStop = &lElev->stops[j];
+			Editor_InfStop* rStop = &rElev->stops[j];
+			if (lStop->adjoinCmd.size() != rStop->adjoinCmd.size() ||
+				lStop->textureCmd.size() != rStop->textureCmd.size() ||
+				lStop->msg.size() != rStop->msg.size() ||
+				lStop->scriptCall.size() != rStop->scriptCall.size())
+			{
+				return false;
+			}
+
+			if (lStop->overrideSet != rStop->overrideSet ||
+				lStop->relative != rStop->relative ||
+				lStop->value != rStop->value ||
+				lStop->fromSectorFloor != rStop->fromSectorFloor ||
+				lStop->delayType != rStop->delayType ||
+				lStop->delay != rStop->delay ||
+				lStop->page != rStop->page)
+			{
+				return false;
+			}
+
+			for (size_t k = 0; k < lStop->adjoinCmd.size(); k++)
+			{
+				Editor_InfAdjoinCmd* lAdj = &lStop->adjoinCmd[k];
+				Editor_InfAdjoinCmd* rAdj = &rStop->adjoinCmd[k];
+				if (lAdj->sector0 != rAdj->sector0 ||
+					lAdj->sector1 != rAdj->sector1 ||
+					lAdj->wallIndex0 != rAdj->wallIndex0 ||
+					lAdj->wallIndex1 != rAdj->wallIndex1)
+				{
+					return false;
+				}
+			}
+
+			for (size_t k = 0; k < lStop->textureCmd.size(); k++)
+			{
+				Editor_InfTextureCmd* lTex = &lStop->textureCmd[k];
+				Editor_InfTextureCmd* rTex = &rStop->textureCmd[k];
+				if (lTex->donorSector != rTex->donorSector ||
+					lTex->fromCeiling != rTex->fromCeiling)
+				{
+					return false;
+				}
+			}
+
+			for (size_t k = 0; k < lStop->msg.size(); k++)
+			{
+				Editor_InfMessage* lMsg = &lStop->msg[k];
+				Editor_InfMessage* rMsg = &rStop->msg[k];
+				if (lMsg->targetSector != rMsg->targetSector ||
+					lMsg->targetWall != rMsg->targetWall ||
+					lMsg->type != rMsg->type ||
+					lMsg->eventFlags != rMsg->eventFlags ||
+					(lMsg->arg[0] != rMsg->arg[0] || lMsg->arg[1] != rMsg->arg[1]))
+				{
+					return false;
+				}
+			}
+
+			for (size_t k = 0; k < lStop->scriptCall.size(); k++)
+			{
+				Editor_ScriptCall* lCall = &lStop->scriptCall[k];
+				Editor_ScriptCall* rCall = &rStop->scriptCall[k];
+				if (lCall->funcName != rCall->funcName ||
+					lCall->arg[0].value != rCall->arg[0].value ||
+					lCall->arg[1].value != rCall->arg[1].value ||
+					lCall->arg[2].value != rCall->arg[2].value ||
+					lCall->arg[3].value != rCall->arg[3].value)
+				{
+					return false;
+				}
+			}
+		}
+
+		return true;
+	}
+
+	bool isInfTriggerEqual(Editor_InfTrigger* lTrig, Editor_InfTrigger* rTrig)
+	{
+		if (lTrig->clients.size() != rTrig->clients.size())
+		{
+			return false;
+		}
+		if (lTrig->classId != rTrig->classId ||
+			lTrig->type != rTrig->type ||
+			lTrig->overrideSet != rTrig->overrideSet ||
+			lTrig->cmd != rTrig->cmd ||
+			(lTrig->arg[0] != rTrig->arg[0] || lTrig->arg[1] != rTrig->arg[1]) ||
+			lTrig->sound != rTrig->sound ||
+			lTrig->master != rTrig->master ||
+			lTrig->textId != rTrig->textId ||
+			lTrig->eventMask != rTrig->eventMask ||
+			lTrig->entityMask != rTrig->entityMask ||
+			lTrig->event != rTrig->event)
+		{
+			return false;
+		}
+
+		for (size_t j = 0; j < lTrig->clients.size(); j++)
+		{
+			Editor_InfClient* lClient = &lTrig->clients[j];
+			Editor_InfClient* rClient = &rTrig->clients[j];
+			if (lClient->targetSector != rClient->targetSector ||
+				lClient->targetWall != rClient->targetWall ||
+				lClient->eventMask != rClient->eventMask)
+			{
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	bool isInfTeleporterEqual(Editor_InfTeleporter* lTele, Editor_InfTeleporter* rTele)
+	{
+		if (lTele->classId != rTele->classId ||
+			lTele->type != rTele->type ||
+			lTele->target != rTele->target ||
+			(lTele->dstPos.x != rTele->dstPos.x || lTele->dstPos.y != rTele->dstPos.y || lTele->dstPos.z != rTele->dstPos.z) ||
+			lTele->dstAngle != rTele->dstAngle)
+		{
+			return false;
+		}
+
+		return true;
+	}
+
+	bool isInfClassEqual(Editor_InfClass* lClass, Editor_InfClass* rClass)
+	{
+		if (lClass->classId == rClass->classId)
+		{
+			if (lClass->classId == IIC_ELEVATOR)
+			{
+				return isInfElevatorEqual((Editor_InfElevator*)lClass, (Editor_InfElevator*)rClass);
+			}
+			else if (lClass->classId == IIC_TRIGGER)
+			{
+				return isInfTriggerEqual((Editor_InfTrigger*)lClass, (Editor_InfTrigger*)rClass);
+			}
+			else if (lClass->classId == IIC_TELEPORTER)
+			{
+				return isInfTeleporterEqual((Editor_InfTeleporter*)lClass, (Editor_InfTeleporter*)rClass);
+			}
+		}
+		assert(0); // Hard fail to catch mismatched class types. Something has gone wrong.
+		return false;
 	}
 
 	bool editor_parseElevatorCommand(s32 argCount, KEYWORD action, bool seqEnd, Editor_InfElevator* elev, s32& addon)
@@ -1533,9 +1722,181 @@ namespace LevelEditor
 		}
 	}
 
+	bool isClassIndexesMatched()
+	{
+		for (const IndexPair pair : s_infModified.matches)
+		{
+			if (pair.i0 != pair.i1)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	void clearInfItemBaseline()
+	{
+		for (s32 i = (s32)s_infItemBaseline.classData.size() - 1; i >= 0; i--)
+		{
+			Editor_InfClass* itemClass = s_infItemBaseline.classData[i];
+			if (itemClass->classId == IIC_ELEVATOR)
+			{
+				Editor_InfElevator* elev = (Editor_InfElevator*)itemClass;
+				delete elev;
+			}
+			else if (itemClass->classId == IIC_TRIGGER)
+			{
+				Editor_InfTrigger* trig = (Editor_InfTrigger*)itemClass;
+				delete trig;
+			}
+			else if (itemClass->classId == IIC_TELEPORTER)
+			{
+				Editor_InfTeleporter* tele = (Editor_InfTeleporter*)itemClass;
+				delete tele;
+			}
+		}
+		s_infItemBaseline = {};
+	}
+
+	void setInfItemBaseline(Editor_InfItem* infItem)
+	{
+		s_infItemBaseline.name = s_infEditor.item->name;
+		s_infItemBaseline.wallNum = s_infEditor.item->wallNum;
+
+		// doing another set of allocs to compare against later feels a bit silly
+		for (size_t i = 0; i < s_infEditor.item->classData.size(); i++)
+		{
+			Editor_InfClass* infClass = s_infEditor.item->classData[i];
+			if (infClass->classId == IIC_ELEVATOR)
+			{
+				Editor_InfElevator* elev = new Editor_InfElevator();
+				elev->classId = IIC_ELEVATOR;
+				s_infItemBaseline.classData.push_back((Editor_InfClass*)elev);
+				*elev = *(Editor_InfElevator*)s_infEditor.item->classData[i];
+			}
+			else if (infClass->classId == IIC_TRIGGER)
+			{
+				Editor_InfTrigger* trig = new Editor_InfTrigger();
+				trig->classId = IIC_TRIGGER;
+				s_infItemBaseline.classData.push_back((Editor_InfClass*)trig);
+				*trig = *(Editor_InfTrigger*)s_infEditor.item->classData[i];
+			}
+			else if (infClass->classId == IIC_TELEPORTER)
+			{
+				Editor_InfTeleporter* tele = new Editor_InfTeleporter();
+				tele->classId = IIC_TELEPORTER;
+				s_infItemBaseline.classData.push_back((Editor_InfClass*)tele);
+				*tele = *(Editor_InfTeleporter*)s_infEditor.item->classData[i];
+			}
+		}
+	}
+
+	void findInfChangesForHistory()
+	{
+		s32 editedItemIndex = -1;
+		s32 index = 0;
+		
+		s_infModified.matches.clear();
+		s_infModified.deleteIndexes.clear();
+		s_infModified.modifiedIndexes.clear();
+		s_infModified.newIndexes.clear();
+		
+
+		if (s_infEditor.item != nullptr)
+		{
+			editedItemIndex = (s32)(s_infEditor.item - s_levelInf.item.data());
+			if (editedItemIndex >= s_infItemBaseline.totalItemCount)
+			{
+				// New item. Any class data is assumed new entries.
+				cmd_infCreateSnapshot(LName_Inf_Create);
+			}
+			else
+			{
+				// Modified item. Walk all Ids to find missing Ids (deletions) or
+				// matching Ids (test for equality for capturing deltas).
+				Editor_InfClass* beforeItemClass = nullptr;
+				Editor_InfClass* afterItemClass = nullptr;
+				u32 beforeItemId = 0;
+				u32 afterItemId = 0;
+
+				bool found = false;
+				s32 oldClassDataSize = (s32)s_infItemBaseline.classData.size();
+				s32 newClassDataSize = (s32)s_levelInf.item[editedItemIndex].classData.size();
+				for (s32 oldClassIndex = oldClassDataSize - 1; oldClassIndex >= 0; oldClassIndex--) // Store in the vec in descending order
+				{
+					found = false;
+					beforeItemId = s_infItemBaseline.classData[oldClassIndex]->uniqueId;
+					for (s32 newClassIndex = 0; newClassIndex < newClassDataSize; newClassIndex++)
+					{
+						afterItemId = s_levelInf.item[editedItemIndex].classData[newClassIndex]->uniqueId;
+
+						if (beforeItemId == afterItemId)
+						{
+							assert(oldClassIndex >= newClassIndex); // Deletions may demote order in classData, but should never be higher.
+							s_infModified.matches.push_back({ oldClassIndex, newClassIndex });
+							found = true;
+							break;
+						}
+					}
+					if (!found)
+					{
+						s_infModified.deleteIndexes.push_back(oldClassIndex);
+					}
+				}
+				
+				// 2. Test for equality of matches
+				for (s32 i = 0; i < s_infModified.matches.size(); i++)
+				{
+					beforeItemClass = s_infItemBaseline.classData[s_infModified.matches[i].i0];
+					afterItemClass = s_levelInf.item[editedItemIndex].classData[s_infModified.matches[i].i1];
+					if (!isInfClassEqual(beforeItemClass, afterItemClass))
+					{
+						s_infModified.modifiedIndexes.push_back(s_infModified.matches[i].i1);
+					}
+				}
+
+				// 3. Test for additions. classData in after that wasn't in before.
+				for (s32 newClassIndex = 0; newClassIndex < newClassDataSize; newClassIndex++)
+				{
+					afterItemId = s_levelInf.item[editedItemIndex].classData[newClassIndex]->uniqueId;
+					found = false;
+					for (s32 oldClassIndex = 0; oldClassIndex < oldClassDataSize; oldClassIndex++)
+					{
+						beforeItemId = s_infItemBaseline.classData[oldClassIndex]->uniqueId;
+						if (afterItemId == beforeItemId)
+						{
+							found = true;
+							break;
+						}
+					}
+
+					if (!found)
+					{
+						// Addition
+						s_infModified.newIndexes.push_back(newClassIndex);
+					}
+				}
+
+				if (s_infModified.deleteIndexes.size() == 0 && s_infModified.modifiedIndexes.size() == 0 && s_infModified.newIndexes.size() == 0)
+				{
+					assert(isClassIndexesMatched());
+					return; // no changes
+				}
+				
+				cmd_infModifySnapshot(LName_Inf_Change, editedItemIndex);
+			}
+		}
+		else
+		{
+			// Test for delete case
+		}
+	}
+
 	void editor_infEditEnd()
 	{
 		modifySectorGeometry();
+		findInfChangesForHistory();
+		clearInfItemBaseline();
 	}
 
 	const char* c_infElevFlagNames[] =
@@ -2906,6 +3267,7 @@ namespace LevelEditor
 	{
 		// Restore Inf Editor State.
 		s_infEditor = s_infEditorState.editorState;
+		s_infEditor.wasSelecting = true;
 
 		if (s_infEditorState.editClass->classId == IIC_ELEVATOR)
 		{
@@ -2934,6 +3296,7 @@ namespace LevelEditor
 	{
 		// Restore Inf Editor State.
 		s_infEditor = s_infEditorState.editorState;
+		s_infEditor.wasSelecting = true;
 
 		// Set the client name.
 		if (s_infEditorState.editClass->classId == IIC_TRIGGER)
@@ -4175,7 +4538,7 @@ namespace LevelEditor
 			}
 		}
 	}
-		
+
 	bool editor_infEdit()
 	{
 		DisplayInfo info;
@@ -4200,6 +4563,21 @@ namespace LevelEditor
 		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, { 0.80f, 0.80f, 0.80f, 0.15f });
 
 		bool wasPopupOpen = ImGui::IsPopupOpen("Edit INF");
+		if (!wasPopupOpen) // Runs once on open
+		{
+			// Only init history things if not returning from a selection case
+			if (!s_infEditor.wasSelecting)
+			{
+				clearInfItemBaseline();
+				s_infItemBaseline.totalItemCount = (s32)s_levelInf.item.size();
+				if (s_infEditor.item)
+				{
+					setInfItemBaseline(s_infEditor.item);
+				}
+			}
+			s_infEditor.wasSelecting = false;
+		}
+
 		if (ImGui::BeginPopupModal("Edit INF", &active, window_flags))
 		{
 			// Popups need multiple frames to "accept" the new position due to the way the imGui window position logic works.
@@ -4356,6 +4734,7 @@ namespace LevelEditor
 			Editor_InfElevator* elev = new Editor_InfElevator();
 			s_levelInf.elevator[i] = elev;
 			elev->classId = IIC_ELEVATOR;
+			elev->uniqueId = newInfUniqueId();
 
 			s32 stopCount, slaveCount;
 			file.read((u32*)&elev->type);
@@ -4517,6 +4896,7 @@ namespace LevelEditor
 			Editor_InfTrigger* trigger = new Editor_InfTrigger();
 			s_levelInf.trigger[i] = trigger;
 			trigger->classId = IIC_TRIGGER;
+			trigger->uniqueId = newInfUniqueId();
 
 			s32 clientCount;
 			file.read(&clientCount);
@@ -4575,6 +4955,7 @@ namespace LevelEditor
 			Editor_InfTeleporter* teleporter = new Editor_InfTeleporter();
 			s_levelInf.teleport[i] = teleporter;
 			teleporter->classId = IIC_TELEPORTER;
+			teleporter->uniqueId = newInfUniqueId();
 
 			u32 type;
 			file.read(&type);
@@ -5714,5 +6095,29 @@ namespace LevelEditor
 		const f32 value = getValue(&elev->stops[stopIndex], sector, elev->type);
 		applySectorElevValue(sector, elev, value, false);
 		fixupSectors();
+	}
+
+	void clearInfData(Editor_LevelInf* levelInf, bool resetUniqueIdCounter)
+	{
+		for (size_t i = 0; i < levelInf->elevator.size(); i++)
+		{
+			delete levelInf->elevator[i];
+		}
+
+		for (size_t i = 0; i < levelInf->trigger.size(); i++)
+		{
+			delete levelInf->trigger[i];
+		}
+
+		for (size_t i = 0; i < levelInf->teleport.size(); i++)
+		{
+			delete levelInf->teleport[i];
+		}
+
+		levelInf->item.clear();
+		levelInf->elevator.clear();
+		levelInf->trigger.clear();
+		levelInf->teleport.clear();
+		if (resetUniqueIdCounter) { s_infClassSerial = 0; }
 	}
 }
