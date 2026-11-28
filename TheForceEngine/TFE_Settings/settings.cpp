@@ -41,6 +41,9 @@ namespace TFE_Settings
 	static TFE_Settings_Game s_gameSettings = {};
 	static TFE_ModSettings s_modSettings = {};
 	static std::vector<char> s_iniBuffer;
+	static bool initTFEVersion = false; 
+	static int tfeNumVersion[3] = { 0 };
+	
 
 	// Default container for game settings.
 	static TFE_Settings_Game s_defaultGameSettings = {};
@@ -154,7 +157,7 @@ namespace TFE_Settings
 			firstRun = false;
 			TFE_System::logWrite(LOG_WARNING, "Settings", "Cannot parse 'settings.ini' - recreating it.");
 		}
-
+					
 		firstRun = true;
 		autodetectGamePaths();
 		return writeToDisk();
@@ -1737,6 +1740,93 @@ namespace TFE_Settings
 				TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Invalid type found in string array %s, ignoring.", item->string);
 			}
 		}
+	}
+
+	// Parses "MAJOR.MINOR.BUILD" (e.g. "1.22.420") into out[0..2].
+	// Returns false if the string is null or any part is not a valid integer.
+	bool parseVersion(const char* version, int out[3])
+	{
+		if (!version) { return false; }
+
+		const char* p = version;
+		for (int i = 0; i < 3; i++)
+		{
+			// Each part must start with a digit (rejects empty parts, signs, whitespace).
+			if (!isdigit((unsigned char)*p)) { return false; }
+
+			char* end = nullptr;
+			errno = 0;
+			long value = strtol(p, &end, 10);
+			if (errno == ERANGE || value > INT_MAX) { return false; }
+
+			out[i] = (int)value;
+			p = end;
+
+			if (i < 2)
+			{
+				// Parts 0 and 1 must be followed by a period.
+				if (*p != '.') { return false; }
+				p++;
+			}
+		}
+		// Nothing may follow the build number.
+		return *p == '\0';
+	}
+
+	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq)
+	{
+		outVersionReq.clear();
+		if (!modConfText) { return false; }
+
+		if (!initTFEVersion)
+		{
+			initTFEVersion = true;
+			static const char* tfeVersion = TFE_System::getVersionString();
+			if (!parseVersion(TFE_System::getVersionString(), tfeNumVersion))
+			{
+				TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
+				return false;
+			}
+		}
+
+		cJSON* root = cJSON_Parse(modConfText);
+		if (!root) { return false; }
+
+		for (const cJSON* curElem = root->child; curElem; curElem = curElem->next)
+		{
+			if (curElem->string && strcasecmp(curElem->string, "TFE_VERSION_REQ") == 0 && cJSON_IsString(curElem) && curElem->valuestring)
+			{
+				outVersionReq = curElem->valuestring;
+				break;
+			}
+		}
+		cJSON_Delete(root);
+		return !outVersionReq.empty();
+	}
+
+	bool isModVersionSupported(const char* modVersion)
+	{
+		int modNumVersion[3] = { 0 };		
+		if (!parseVersion(modVersion, modNumVersion))
+		{
+			TFE_System::logWrite(LOG_ERROR, "MOD_CONF", "Unable to parse mod version '%s' (expected MAJOR.MINOR.BUILD).", modVersion ? modVersion : "(null)");
+			return true;
+		}
+
+		// Compare MAJOR, then MINOR, then BUILD. The first difference decides.
+		for (int i = 0; i < 3; i++)
+		{
+			if (modNumVersion[i] > tfeNumVersion[i])
+			{
+				TFE_System::logWrite(LOG_ERROR, "MOD_CONF", "Mod version %s is not supported by TFE version %s.", modVersion, TFE_System::getVersionString());
+				return false;
+			}
+			if (modNumVersion[i] < tfeNumVersion[i])
+			{
+				return true;
+			}
+		}
+		return true;  // Versions are equal.
 	}
 
 	void loadCustomModSettings()

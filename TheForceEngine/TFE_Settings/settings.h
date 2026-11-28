@@ -460,6 +460,12 @@ namespace TFE_Settings
 	void autodetectGamePaths();
 	void clearModSettings();
 	void loadCustomModSettings();
+
+	// TFE version helpers (format "A.BB.CCC", e.g. "1.30.001").
+	bool parseVersion(const char* version, int out[3]);
+	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq);
+	bool isModVersionSupported(const char* modVersion);
+
 	void parseIniFile(const char* buffer, size_t len);
 	void writeDarkForcesGameSettings(FileStream& settings);
 	void resetGameSettings();
