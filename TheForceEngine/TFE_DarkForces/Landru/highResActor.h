@@ -1,4 +1,16 @@
 #pragma once
+///////////////////////////////////////////////////////////////
+// High Res Actor
+//
+// "High res actors" hold the image data for the high
+// resolution, true colour PDA and briefing assets that come
+// with the DF Remaster in PNG format.
+//
+// They correspond to the original Landru "actors" (LActor)
+// which hold image data from DELTs and ANIMs.
+//
+///////////////////////////////////////////////////////////////
+
 #include "lactor.h"
 
 namespace TFE_DarkForces

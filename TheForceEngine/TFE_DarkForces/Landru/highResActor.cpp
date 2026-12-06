@@ -61,6 +61,7 @@ namespace TFE_DarkForces
 			array[i] = (u32*)pngData->pixels;
 			actor->imageWidths[i] = pngData->w;
 			actor->imageHeights[i] = pngData->h;
+			actor->images[i] = pngData;
 			arraySize++;
 		}
 
@@ -81,6 +82,14 @@ namespace TFE_DarkForces
 		if (actor->array)
 		{
 			TFE_Memory::region_free(s_alloc, actor->array);
+		}
+
+		for (s32 i = 0; i < actor->arraySize; i++)
+		{
+			if (actor->images[i])
+			{
+				TFE_Image::free(actor->images[i]);
+			}
 		}
 
 		landru_free(actor);
