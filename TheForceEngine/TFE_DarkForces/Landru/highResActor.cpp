@@ -33,13 +33,14 @@ namespace TFE_DarkForces
 			return nullptr;
 		}
 
-		u32** array = (u32**)TFE_Memory::region_alloc(s_alloc, sizeof(u32*) * frameCount);
+		u32 numFrames = min(frameCount, 32);
+		u32** array = (u32**)TFE_Memory::region_alloc(s_alloc, sizeof(u32*) * numFrames);
 		s32 arraySize = 0;
 
 		const char* actorType = anim ? "ANIM" : "DELT";
 		const char* formatStr = anim ? "%slfd/enhanced/%s/%s%s_%d.png" : "%slfd/enhanced/%s/%s%s.png";
 
-		for (s32 i = 0; i < frameCount; i++)
+		for (s32 i = 0; i < numFrames; i++)
 		{
 			char path[TFE_MAX_PATH];
 			sprintf(
@@ -61,10 +62,11 @@ namespace TFE_DarkForces
 			array[i] = (u32*)pngData->pixels;
 			actor->imageWidths[i] = pngData->w;
 			actor->imageHeights[i] = pngData->h;
+			actor->images[i] = pngData;
 			arraySize++;
 		}
 
-		if (arraySize != frameCount)
+		if (arraySize != numFrames)
 		{
 			TFE_System::logWrite(LOG_ERROR, "loadFromPng", "Error - Number of PNGs does not match number of DELTs");
 		}
@@ -81,6 +83,14 @@ namespace TFE_DarkForces
 		if (actor->array)
 		{
 			TFE_Memory::region_free(s_alloc, actor->array);
+		}
+
+		for (s32 i = 0; i < actor->arraySize; i++)
+		{
+			if (actor->images[i])
+			{
+				TFE_Image::free(actor->images[i]);
+			}
 		}
 
 		landru_free(actor);
