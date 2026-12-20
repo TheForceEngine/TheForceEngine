@@ -459,9 +459,10 @@ namespace TFE_Settings
 	bool validatePath(const char* path, const char* sentinel);
 	void autodetectGamePaths();
 	void clearModSettings();
-	void loadCustomModSettings();
+	void loadCustomModSettings(Archive* modZip = nullptr);
 
 	// TFE version helpers (format "A.BB.CCC", e.g. "1.30.001").
+	bool initTFEVersion();
 	bool parseVersion(const char* version, int out[3]);
 	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq);
 	bool isModVersionSupported(const char* modVersion);

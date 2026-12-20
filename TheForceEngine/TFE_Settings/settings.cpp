@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "gameSourceData.h"
+#include <TFE_Archive/archive.h>
 #include <TFE_FileSystem/filestream.h>
 #include <TFE_FileSystem/fileutil.h>
 #include <TFE_FileSystem/paths.h>
@@ -42,7 +43,6 @@ namespace TFE_Settings
 	static TFE_Settings_Game s_gameSettings = {};
 	static TFE_ModSettings s_modSettings = {};
 	static std::vector<char> s_iniBuffer;
-	static bool initTFEVersion = false; 
 	static int tfeNumVersion[3] = { 0 };
 	
 
@@ -162,6 +162,17 @@ namespace TFE_Settings
 		firstRun = true;
 		autodetectGamePaths();
 		return writeToDisk();
+	}
+
+	bool initTFEVersion()
+	{
+		static const char* tfeVersion = TFE_System::getVersionString();
+		if (!parseVersion(TFE_System::getVersionString(), tfeNumVersion))
+		{
+			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
+			return false;
+		}
+		return true;
 	}
 
 	void shutdown()
@@ -1749,29 +1760,10 @@ namespace TFE_Settings
 	{
 		if (!version) { return false; }
 
-		const char* p = version;
-		for (int i = 0; i < 3; i++)
-		{
-			// Each part must start with a digit (rejects empty parts, signs, whitespace).
-			if (!isdigit((unsigned char)*p)) { return false; }
+		int consumed = 0;
+		int count = sscanf(version, "%d.%d.%d%n", &out[0], &out[1], &out[2], &consumed);
 
-			char* end = nullptr;
-			errno = 0;
-			long value = strtol(p, &end, 10);
-			if (errno == ERANGE || value > INT_MAX) { return false; }
-
-			out[i] = (int)value;
-			p = end;
-
-			if (i < 2)
-			{
-				// Parts 0 and 1 must be followed by a period.
-				if (*p != '.') { return false; }
-				p++;
-			}
-		}
-		// Nothing may follow the build number.
-		return *p == '\0';
+		return count == 3 && version[consumed] == '\0';
 	}
 
 	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq)
@@ -1779,16 +1771,6 @@ namespace TFE_Settings
 		outVersionReq.clear();
 		if (!modConfText) { return false; }
 
-		if (!initTFEVersion)
-		{
-			initTFEVersion = true;
-			static const char* tfeVersion = TFE_System::getVersionString();
-			if (!parseVersion(TFE_System::getVersionString(), tfeNumVersion))
-			{
-				TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
-				return false;
-			}
-		}
 
 		cJSON* root = cJSON_Parse(modConfText);
 		if (!root) { return false; }
@@ -1810,7 +1792,7 @@ namespace TFE_Settings
 		int modNumVersion[3] = { 0 };		
 		if (!parseVersion(modVersion, modNumVersion))
 		{
-			TFE_System::logWrite(LOG_ERROR, "MOD_CONF", "Unable to parse mod version '%s' (expected MAJOR.MINOR.BUILD).", modVersion ? modVersion : "(null)");
+			TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Unable to parse mod version '%s' (expected MAJOR.MINOR.BUILD).", modVersion ? modVersion : "(null)");
 			return true;
 		}
 
@@ -1819,7 +1801,7 @@ namespace TFE_Settings
 		{
 			if (modNumVersion[i] > tfeNumVersion[i])
 			{
-				TFE_System::logWrite(LOG_ERROR, "MOD_CONF", "Mod version %s is not supported by TFE version %s.", modVersion, TFE_System::getVersionString());
+				TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Mod version %s is not supported by TFE version %s.", modVersion, TFE_System::getVersionString());
 				return false;
 			}
 			if (modNumVersion[i] < tfeNumVersion[i])
@@ -1830,7 +1812,7 @@ namespace TFE_Settings
 		return true;  // Versions are equal.
 	}
 
-	void loadCustomModSettings()
+	void loadCustomModSettings(Archive* modZip)
 	{
 		// Reset mod settings and overrides.
 		TFE_Settings::clearModSettings();
@@ -1838,7 +1820,12 @@ namespace TFE_Settings
 
 		FilePath filePath;
 		FileStream file;
-		if (!TFE_Paths::getFilePath("MOD_CONF.txt", &filePath)) { return; }
+		// Check the mod ZIP first, then fall back to the normal search (which includes the GOB).
+		// This will speed up loading and make it easier to manage
+		// If the MOD_CONF is now in the zip folder versus the GOB
+		filePath.archive = modZip;
+		filePath.index = modZip ? modZip->getFileIndex("MOD_CONF.txt") : INVALID_FILE;
+		if (filePath.index == INVALID_FILE && !TFE_Paths::getFilePath("MOD_CONF.txt", &filePath)) { return; }
 		if (!file.open(&filePath, FileStream::MODE_READ)) { return; }
 
 		TFE_System::logWrite(LOG_MSG, "MOD_CONF", "Parsing MOD_CONF.txt for custom mod.");
