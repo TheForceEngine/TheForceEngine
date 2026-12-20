@@ -462,9 +462,6 @@ namespace TFE_DarkForces
 						hud_startup(JFALSE);
 
 						reticle_enable(true);
-
-						// Now that the display is ready, let the main task (created asleep) run.
-						task_makeActive(s_mainTask);
 					}
 					s_flatLighting = JFALSE;
 					// Note: I am not sure why this is there but it overrides all player settings
@@ -478,6 +475,9 @@ namespace TFE_DarkForces
 				mission_createRenderDisplay();
 				hud_startup(JTRUE);
 				reticle_enable(true);
+				
+				// Now that the display is ready, let the main task (created asleep) run.
+				task_makeActive(s_mainTask);
 			}
 			s_loadingFromSave = JFALSE;
 			TFE_Input::clearAccumulatedMouseMove();
