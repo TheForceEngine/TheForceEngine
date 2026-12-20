@@ -475,7 +475,7 @@ namespace TFE_DarkForces
 				mission_createRenderDisplay();
 				hud_startup(JTRUE);
 				reticle_enable(true);
-				
+
 				// Now that the display is ready, let the main task (created asleep) run.
 				task_makeActive(s_mainTask);
 			}
