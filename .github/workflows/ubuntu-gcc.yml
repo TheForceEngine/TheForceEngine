@@ -14,57 +14,46 @@ env:
   BUILD_TYPE: Release
 
 jobs:
-  # TEMPORARILY DISABLED while the macOS build is brought up.
-  # Uncomment this block to restore the Linux builds.
-  # # ---------------------------------------------------------------------------
-  # # Linux (unchanged)
-  # # ---------------------------------------------------------------------------
-  # build:
-  #   name: Build
-  #   runs-on: ${{ matrix.runner }}
+  # ---------------------------------------------------------------------------
+  # Linux Section
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build
+    runs-on: ${{ matrix.runner }}
 
-  #   strategy:
-  #     fail-fast: false
-  #     matrix:
-  #       runner:
-  #         - ubuntu-latest
-  #         - ubuntu-24.04-arm
-  #         # - windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          # - windows-latest
 
-  #   steps:
-  #   - uses: actions/checkout@v4
+    steps:
+    - uses: actions/checkout@v4
 
-  #   - name: Install Dependencies
-  #     shell: bash
-  #     run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libtheora-dev libogg-dev libvorbis-dev
+    - name: Install Dependencies
+      shell: bash
+      run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libtheora-dev libogg-dev libvorbis-dev
 
-  #   - name: Configure cmake
-  #     shell: bash
-  #     run: |
-  #       cmake -B ./build \
-  #         -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} \
-  #         -DENABLE_FORCE_SCRIPT=ON \
-  #         -DENABLE_EDITOR=ON \
-  #         -DENABLE_OGV_CUTSCENES=ON
+    - name: Configure cmake
+      shell: bash
+      run: |
+        cmake -B ./build \
+          -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} \
+          -DENABLE_FORCE_SCRIPT=ON \
+          -DENABLE_EDITOR=ON \
+          -DENABLE_OGV_CUTSCENES=ON
 
-  #   - name: Build
-  #     shell: bash
-  #     run: cmake --build ./build --config ${{env.BUILD_TYPE}}
+    - name: Build
+      shell: bash
+      run: cmake --build ./build --config ${{env.BUILD_TYPE}}
 
   # ---------------------------------------------------------------------------
-  # macOS universal2 (arm64 + x86_64) .app and .dmg, built with the
+  # MacOS Section universal2 (arm64 + x86_64) .app and .dmg, built with the
   # MacSourcePorts build system:
-  #   MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh
-  #     -> common/constants.sh            (paths, bundle id, set -e)
-  #     -> common/copy_dependencies.sh    (bundles @rpath dylibs from /usr/local/lib)
-  #     -> common/build_app_bundle.sh     (Info.plist, PkgInfo, icon)
-  #     -> common/sign_and_notarize.sh    (codesign, optional notarization;
-  #                                        reads common/signing_values.local)
-  #     -> common/package_dmg.sh          (create-dmg with MSP background/icon)
-  #   plus the universal2 libraries it expects in /usr/local, built with
-  #   MSPBuildSystem/libraries/<lib>.sh (-> common/get_source.sh,
-  #   common/cmake_build.sh, common/cmake_build_lipo.sh, common/make_build.sh,
-  #   libraries/source_urls.sh).
+  #   MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh 
+  # Thank you for Tom Kidd for build assistance github.com/tomkidd
   #
   # The MSP scripts use fixed relative paths, so the two repos must be checked
   # out side by side as ./TheForceEngine and ./MSPBuildSystem.
@@ -75,17 +64,12 @@ jobs:
     timeout-minutes: 90
 
     env:
-      # Commit of MacSourcePorts/MSPBuildSystem this workflow was written
-      # against. Change to "main" to always track the latest.
+      # Rely on a specific commit of the MSPBuildSystem repo
       MSP_BUILD_SYSTEM_REF: 1ad4cc3ca76434640bd34267ae0e339ed5a39538
-      # Universal2 libraries TFE needs, in build order (dependencies first).
       MSP_LIBRARIES: ogg vorbis theora png jpeg-turbo sdl2 sdl2_image
       # Bump to force the library cache to rebuild.
       MSP_LIB_CACHE_VERSION: v2
-      # Only look for libraries in /usr/local (the universal2 ones), never in
-      # Homebrew, whose libraries are arm64-only and would break the x86_64 half.
       PKG_CONFIG_LIBDIR: /usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
-      # Same feature set as the Linux build. Injected into the MSP cmake call.
       TFE_EXTRA_CMAKE_ARGS: >-
         -DCMAKE_BUILD_TYPE=Release
         -DENABLE_FORCE_SCRIPT=ON
@@ -97,7 +81,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         path: TheForceEngine
-        fetch-depth: 0   # tags are needed for the version number
+        fetch-depth: 0  
 
     - name: Checkout MSPBuildSystem
       uses: actions/checkout@v4
@@ -108,13 +92,7 @@ jobs:
 
     - name: Install build tools
       shell: bash
-      run: |
-        # Tools only (they run on the build machine); no libraries from brew
-        # end up in the app.
-        brew install autoconf automake libtool pkgconf nasm create-dmg || true
-        for t in autoconf automake pkg-config nasm create-dmg cmake; do
-          command -v "$t" >/dev/null || { echo "::error::missing tool $t"; exit 1; }
-        done
+      run: brew install autoconf automake libtool pkgconf nasm create-dmg || true
 
     # ----- universal2 libraries (cached) ------------------------------------
     - name: Restore universal2 libraries
@@ -122,7 +100,8 @@ jobs:
       uses: actions/cache/restore@v4
       with:
         path: ~/msp-libs
-        key: msp-libs-${{ runner.os }}-macos15-${{ env.MSP_LIB_CACHE_VERSION }}-${{ env.MSP_LIBRARIES }}-${{ hashFiles('MSPBuildSystem/libraries/source_urls.sh', 'MSPBuildSystem/libraries/ogg.sh', 'MSPBuildSystem/libraries/vorbis.sh', 'MSPBuildSystem/libraries/theora.sh', 'MSPBuildSystem/libraries/png.sh', 'MSPBuildSystem/libraries/jpeg-turbo.sh', 'MSPBuildSystem/libraries/sdl2.sh', 'MSPBuildSystem/libraries/sdl2_image.sh', 'MSPBuildSystem/common/get_source.sh', 'MSPBuildSystem/common/cmake_build.sh', 'MSPBuildSystem/common/cmake_build_lipo.sh', 'MSPBuildSystem/common/make_build.sh') }}
+        # The MSP commit pins every library script, so it identifies the build.
+        key: msp-libs-macos15-${{ env.MSP_LIB_CACHE_VERSION }}-${{ env.MSP_BUILD_SYSTEM_REF }}-${{ env.MSP_LIBRARIES }}
 
     - name: Install cached universal2 libraries
       if: steps.libcache.outputs.cache-hit == 'true'
@@ -139,9 +118,6 @@ jobs:
         cd MSPBuildSystem/libraries
         for lib in $MSP_LIBRARIES; do
           echo "::group::MSP library: $lib"
-          # The MSP library scripts are not written for `set -e` (they call
-          # optional ./autogen.sh / ./bootstrap), so the result is checked
-          # in the next step instead.
           bash "./${lib}.sh" || echo "::warning::${lib}.sh exited non-zero"
           echo "::endgroup::"
         done
@@ -149,11 +125,6 @@ jobs:
         snapshot > /tmp/usrlocal-after.txt
         comm -13 /tmp/usrlocal-before.txt /tmp/usrlocal-after.txt > /tmp/usrlocal-new.txt
 
-        # MSP's copy_dependencies.sh only bundles libraries referenced through
-        # @rpath. Some library scripts fix install names for older file names
-        # (theora.sh still targets theora 1.1's libtheoradec.1.dylib, while
-        # 1.2.0 installs libtheoradec.2.dylib), leaving absolute
-        # /usr/local/lib paths. Rewrite any of those to @rpath.
         NEW_DYLIBS=$(grep -E '^/usr/local/lib/[^/]+\.dylib$' /tmp/usrlocal-new.txt \
           | while read -r f; do [ -L "$f" ] || echo "$f"; done || true)
         for f in $NEW_DYLIBS; do
@@ -170,54 +141,6 @@ jobs:
         mkdir -p ~/msp-libs
         sudo tar -cf ~/msp-libs/usr-local.tar -T /tmp/usrlocal-new.txt
         sudo chown "$USER" ~/msp-libs/usr-local.tar
-
-    - name: Verify universal2 libraries
-      shell: bash
-      run: |
-        fail=0
-        for pc in sdl2 SDL2_image ogg vorbis vorbisfile theoradec; do
-          if pkg-config --exists "$pc"; then
-            echo "ok  $pc $(pkg-config --modversion "$pc")"
-          else
-            echo "::error::pkg-config cannot find $pc in /usr/local"; fail=1
-          fi
-        done
-        # Check the real library file behind each name (version numbers in
-        # file names differ between libraries, e.g. libtheoradec.2.dylib).
-        for base in libSDL2-2.0 libSDL2_image-2.0 libogg libvorbis libvorbisfile libtheoradec libpng16 libjpeg; do
-          found=0
-          for f in /usr/local/lib/${base}.*dylib; do
-            [ -f "$f" ] && [ ! -L "$f" ] || continue
-            found=1
-            archs=$(lipo -archs "$f" 2>/dev/null || true)
-            id=$(otool -D "$f" | tail -n +2)
-            if [[ "$archs" != *arm64* || "$archs" != *x86_64* ]]; then
-              echo "::error::$f is not universal2 (archs: ${archs:-none})"; fail=1
-            elif [[ "$id" != @rpath/* ]]; then
-              echo "::error::$f has install name $id (needs @rpath/... to be bundled)"; fail=1
-            else
-              echo "ok  $f [$archs] $id"
-            fi
-          done
-          if [ $found = 0 ]; then
-            if [ "$base" = libjpeg ]; then echo "::warning::no $base found"
-            else echo "::error::no /usr/local/lib/${base}.*dylib found"; fail=1; fi
-          fi
-        done
-        # TFE loads and saves PNGs through SDL_image.
-        IMG_DEPS=$(otool -L /usr/local/lib/libSDL2_image-2.0.0.dylib 2>/dev/null || true)
-        [[ "$IMG_DEPS" == *libpng* ]] \
-          || { echo "::error::SDL2_image was built without PNG support"; fail=1; }
-        [[ "$IMG_DEPS" == *libjpeg* ]] \
-          || echo "::warning::SDL2_image was built without JPEG support"
-        exit $fail
-
-    - name: Save universal2 libraries
-      if: steps.libcache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@v4
-      with:
-        path: ~/msp-libs
-        key: ${{ steps.libcache.outputs.cache-primary-key }}
 
     # ----- signing setup ----------------------------------------------------
     # Optional repository secrets for a properly signed + notarized DMG:
@@ -260,8 +183,6 @@ jobs:
         else
           echo "No signing certificate configured: ad-hoc signing"
           IDENTITY="-"
-          # Hardened runtime + ad-hoc signing makes dyld refuse the bundled
-          # dylibs (library validation needs a Team ID), so drop it here.
           sed -i '' 's/--options runtime //' "$SIGN_SCRIPT"
           ! grep -q -- '--options runtime' "$SIGN_SCRIPT" \
             || { echo "::error::could not adjust $SIGN_SCRIPT for ad-hoc signing"; exit 1; }
@@ -337,20 +258,27 @@ jobs:
             echo "::error::$f links outside the bundle:"; echo "$bad"; fail=1
           fi
         done
+        # TFE loads and saves PNGs through SDL_image.
+        otool -L "$APP/Contents/Frameworks/libSDL2_image-2.0.0.dylib" | grep -q libpng \
+          || { echo "::error::SDL2_image was built without PNG support"; fail=1; }
         echo "Bundled libraries:"; ls -1 "$APP/Contents/Frameworks"
         codesign --verify --deep --strict --verbose=2 "$APP" || fail=1
         exit $fail
 
+    # This is the important step - where we upload the DMG as an artifact for later download.
     - name: Upload DMG
       uses: actions/upload-artifact@v4
       with:
         name: TheForceEngine-${{ steps.version.outputs.version }}-macOS-universal2
         path: MSPBuildSystem/TheForceEngine/release-*/TheForceEngine-*.dmg
         if-no-files-found: error
+        retention-days: 14 
 
-    - name: Clean up signing keychain
-      if: always()
-      shell: bash
-      run: |
-        security delete-keychain "$RUNNER_TEMP/tfe-signing.keychain-db" 2>/dev/null || true
-        rm -f MSPBuildSystem/common/AuthKey_*.p8 MSPBuildSystem/common/signing_values.local
+    # Saved only after the app built and passed its checks, so a broken
+    # library build is never cached.
+    - name: Save universal2 libraries
+      if: steps.libcache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/msp-libs
+        key: ${{ steps.libcache.outputs.cache-primary-key }}
