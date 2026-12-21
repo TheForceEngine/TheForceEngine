@@ -1,0 +1,233 @@
+{
+    "TFE_VERSION" : 1,
+    "TFE_VERSION_REQ" : "1.30.420",
+    "TFE_OVERRIDES": {
+       "bobaFettFacePlayer" :  true,
+       "ignoreInfLimit" : true,
+	   "extendAdjoinLimits" : true,
+       "solidWallFlagFix" : true,
+       "stepSecondAlt" : true,
+	   "jsonAiLogics" : true,
+       "levelOverrides": {
+            "SECBASE.LEV": {
+                "pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            },
+            "TALAY.LEV": {
+                "pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            },
+            "SEWERS.LEV": {
+                "pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            },
+            "TESTBASE.LEV": {
+                "pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            },
+            "GROMAS.LEV": {
+                "fogLevel": 0,
+				"pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            },
+            "DTENTION.LEV": {
+                "pistol": true,
+                "rifle": false,
+				"autogun": false,
+				"fusion": false,
+				"mortar": false,
+				"concussion": false,
+				"cannon": false,
+				"mask": false,
+				"goggles": false,
+				"cleats": false,
+				"energy": 100,
+                "power": 0,
+				"shell": 0,
+				"mine": 0,
+				"plasma": 0,
+				"missile": 0,
+                "detonator": 0,
+                "shields": 100,
+				"health": 100
+            }
+        }
+    },
+	"HD_PDA": false,
+    "HD_BRIEF": false,
+    "SECBASE.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    },
+    "TALAY.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    },
+    "SEWERS.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    },
+    "TESTBASE.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    },
+    "GROMAS.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    },
+    "DTENTION.LEV" : {
+        "FME": [
+            "BULLET.FME",
+			"ICANNON.FME",
+			"IPLAZMA.FME",
+			"IMSL.FME",
+			"IMSLS.FME"
+        ],
+        "WAX": [
+			"BOBABALL.WAX",
+			"MINEEXP.WAX",
+            "PLASEXP.WAX",
+			"PROBE.WAX"
+        ]
+    }
+}

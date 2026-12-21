@@ -1,0 +1,10 @@
+{
+  "game": {
+    "intro": "logo",
+    "outro": "credits"
+  },
+  "secbase": {
+    "intro": "kflyby",
+    "outro": "swcooking"
+  }
+}

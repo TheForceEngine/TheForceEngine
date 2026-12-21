@@ -1,0 +1,6 @@
+{
+    "tracks": {
+        "fight-01": { "file": "battleship.ogg", "transitions": {} },
+        "stalk-01": { "file": "odyssey.ogg", "transitions": {} }
+    }
+}
