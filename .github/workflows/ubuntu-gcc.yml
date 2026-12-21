@@ -14,40 +14,42 @@ env:
   BUILD_TYPE: Release
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # Linux (unchanged)
-  # ---------------------------------------------------------------------------
-  build:
-    name: Build
-    runs-on: ${{ matrix.runner }}
+  # TEMPORARILY DISABLED while the macOS build is brought up.
+  # Uncomment this block to restore the Linux builds.
+  # # ---------------------------------------------------------------------------
+  # # Linux (unchanged)
+  # # ---------------------------------------------------------------------------
+  # build:
+  #   name: Build
+  #   runs-on: ${{ matrix.runner }}
 
-    strategy:
-      fail-fast: false
-      matrix:
-        runner:
-          - ubuntu-latest
-          - ubuntu-24.04-arm
-          # - windows-latest
+  #   strategy:
+  #     fail-fast: false
+  #     matrix:
+  #       runner:
+  #         - ubuntu-latest
+  #         - ubuntu-24.04-arm
+  #         # - windows-latest
 
-    steps:
-    - uses: actions/checkout@v4
+  #   steps:
+  #   - uses: actions/checkout@v4
 
-    - name: Install Dependencies
-      shell: bash
-      run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libtheora-dev libogg-dev libvorbis-dev
+  #   - name: Install Dependencies
+  #     shell: bash
+  #     run: sudo apt-get update -qq && sudo apt-get install -y libsdl2-dev libsdl2-image-dev libtheora-dev libogg-dev libvorbis-dev
 
-    - name: Configure cmake
-      shell: bash
-      run: |
-        cmake -B ./build \
-          -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} \
-          -DENABLE_FORCE_SCRIPT=ON \
-          -DENABLE_EDITOR=ON \
-          -DENABLE_OGV_CUTSCENES=ON
+  #   - name: Configure cmake
+  #     shell: bash
+  #     run: |
+  #       cmake -B ./build \
+  #         -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} \
+  #         -DENABLE_FORCE_SCRIPT=ON \
+  #         -DENABLE_EDITOR=ON \
+  #         -DENABLE_OGV_CUTSCENES=ON
 
-    - name: Build
-      shell: bash
-      run: cmake --build ./build --config ${{env.BUILD_TYPE}}
+  #   - name: Build
+  #     shell: bash
+  #     run: cmake --build ./build --config ${{env.BUILD_TYPE}}
 
   # ---------------------------------------------------------------------------
   # macOS universal2 (arm64 + x86_64) .app and .dmg, built with the
@@ -79,7 +81,7 @@ jobs:
       # Universal2 libraries TFE needs, in build order (dependencies first).
       MSP_LIBRARIES: ogg vorbis theora png jpeg-turbo sdl2 sdl2_image
       # Bump to force the library cache to rebuild.
-      MSP_LIB_CACHE_VERSION: v1
+      MSP_LIB_CACHE_VERSION: v2
       # Only look for libraries in /usr/local (the universal2 ones), never in
       # Homebrew, whose libraries are arm64-only and would break the x86_64 half.
       PKG_CONFIG_LIBDIR: /usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
@@ -146,6 +148,25 @@ jobs:
 
         snapshot > /tmp/usrlocal-after.txt
         comm -13 /tmp/usrlocal-before.txt /tmp/usrlocal-after.txt > /tmp/usrlocal-new.txt
+
+        # MSP's copy_dependencies.sh only bundles libraries referenced through
+        # @rpath. Some library scripts fix install names for older file names
+        # (theora.sh still targets theora 1.1's libtheoradec.1.dylib, while
+        # 1.2.0 installs libtheoradec.2.dylib), leaving absolute
+        # /usr/local/lib paths. Rewrite any of those to @rpath.
+        NEW_DYLIBS=$(grep -E '^/usr/local/lib/[^/]+\.dylib$' /tmp/usrlocal-new.txt \
+          | while read -r f; do [ -L "$f" ] || echo "$f"; done || true)
+        for f in $NEW_DYLIBS; do
+          id=$(otool -D "$f" | tail -n +2)
+          if [[ "$id" == /usr/local/lib/* ]]; then
+            echo "install name: $id -> @rpath/$(basename "$id")"
+            sudo install_name_tool -id "@rpath/$(basename "$id")" "$f"
+          fi
+          for dep in $(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep '^/usr/local/lib/' || true); do
+            echo "  $(basename "$f"): $dep -> @rpath/$(basename "$dep")"
+            sudo install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$f"
+          done
+        done
         mkdir -p ~/msp-libs
         sudo tar -cf ~/msp-libs/usr-local.tar -T /tmp/usrlocal-new.txt
         sudo chown "$USER" ~/msp-libs/usr-local.tar
@@ -161,13 +182,26 @@ jobs:
             echo "::error::pkg-config cannot find $pc in /usr/local"; fail=1
           fi
         done
-        for lib in libSDL2-2.0.0 libSDL2_image-2.0.0 libogg.0 libvorbis.0 libvorbisfile.3 libtheoradec.1 libpng16.16; do
-          f="/usr/local/lib/${lib}.dylib"
-          archs=$(lipo -archs "$f" 2>/dev/null || true)
-          if [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]; then
-            echo "ok  $f [$archs]"
-          else
-            echo "::error::$f is missing or not universal2 (archs: ${archs:-none})"; fail=1
+        # Check the real library file behind each name (version numbers in
+        # file names differ between libraries, e.g. libtheoradec.2.dylib).
+        for base in libSDL2-2.0 libSDL2_image-2.0 libogg libvorbis libvorbisfile libtheoradec libpng16 libjpeg; do
+          found=0
+          for f in /usr/local/lib/${base}.*dylib; do
+            [ -f "$f" ] && [ ! -L "$f" ] || continue
+            found=1
+            archs=$(lipo -archs "$f" 2>/dev/null || true)
+            id=$(otool -D "$f" | tail -n +2)
+            if [[ "$archs" != *arm64* || "$archs" != *x86_64* ]]; then
+              echo "::error::$f is not universal2 (archs: ${archs:-none})"; fail=1
+            elif [[ "$id" != @rpath/* ]]; then
+              echo "::error::$f has install name $id (needs @rpath/... to be bundled)"; fail=1
+            else
+              echo "ok  $f [$archs] $id"
+            fi
+          done
+          if [ $found = 0 ]; then
+            if [ "$base" = libjpeg ]; then echo "::warning::no $base found"
+            else echo "::error::no /usr/local/lib/${base}.*dylib found"; fail=1; fi
           fi
         done
         # TFE loads and saves PNGs through SDL_image.
