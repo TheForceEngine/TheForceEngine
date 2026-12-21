@@ -7,10 +7,16 @@ on:
     branches: [ "master" ]
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 env:
   BUILD_TYPE: Release
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Linux (unchanged)
+  # ---------------------------------------------------------------------------
   build:
     name: Build
     runs-on: ${{ matrix.runner }}
@@ -22,7 +28,6 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
           # - windows-latest
-          # - macos-latest
 
     steps:
     - uses: actions/checkout@v4
@@ -39,8 +44,279 @@ jobs:
           -DENABLE_FORCE_SCRIPT=ON \
           -DENABLE_EDITOR=ON \
           -DENABLE_OGV_CUTSCENES=ON
-          
 
     - name: Build
       shell: bash
       run: cmake --build ./build --config ${{env.BUILD_TYPE}}
+
+  # ---------------------------------------------------------------------------
+  # macOS universal2 (arm64 + x86_64) .app and .dmg, built with the
+  # MacSourcePorts build system:
+  #   MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh
+  #     -> common/constants.sh            (paths, bundle id, set -e)
+  #     -> common/copy_dependencies.sh    (bundles @rpath dylibs from /usr/local/lib)
+  #     -> common/build_app_bundle.sh     (Info.plist, PkgInfo, icon)
+  #     -> common/sign_and_notarize.sh    (codesign, optional notarization;
+  #                                        reads common/signing_values.local)
+  #     -> common/package_dmg.sh          (create-dmg with MSP background/icon)
+  #   plus the universal2 libraries it expects in /usr/local, built with
+  #   MSPBuildSystem/libraries/<lib>.sh (-> common/get_source.sh,
+  #   common/cmake_build.sh, common/cmake_build_lipo.sh, common/make_build.sh,
+  #   libraries/source_urls.sh).
+  #
+  # The MSP scripts use fixed relative paths, so the two repos must be checked
+  # out side by side as ./TheForceEngine and ./MSPBuildSystem.
+  # ---------------------------------------------------------------------------
+  macos:
+    name: macOS universal2 DMG
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    env:
+      # Commit of MacSourcePorts/MSPBuildSystem this workflow was written
+      # against. Change to "main" to always track the latest.
+      MSP_BUILD_SYSTEM_REF: 1ad4cc3ca76434640bd34267ae0e339ed5a39538
+      # Universal2 libraries TFE needs, in build order (dependencies first).
+      MSP_LIBRARIES: ogg vorbis theora png jpeg-turbo sdl2 sdl2_image
+      # Bump to force the library cache to rebuild.
+      MSP_LIB_CACHE_VERSION: v1
+      # Only look for libraries in /usr/local (the universal2 ones), never in
+      # Homebrew, whose libraries are arm64-only and would break the x86_64 half.
+      PKG_CONFIG_LIBDIR: /usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
+      # Same feature set as the Linux build. Injected into the MSP cmake call.
+      TFE_EXTRA_CMAKE_ARGS: >-
+        -DCMAKE_BUILD_TYPE=Release
+        -DENABLE_FORCE_SCRIPT=ON
+        -DENABLE_EDITOR=ON
+        -DENABLE_OGV_CUTSCENES=ON
+
+    steps:
+    - name: Checkout TheForceEngine
+      uses: actions/checkout@v4
+      with:
+        path: TheForceEngine
+        fetch-depth: 0   # tags are needed for the version number
+
+    - name: Checkout MSPBuildSystem
+      uses: actions/checkout@v4
+      with:
+        repository: MacSourcePorts/MSPBuildSystem
+        ref: ${{ env.MSP_BUILD_SYSTEM_REF }}
+        path: MSPBuildSystem
+
+    - name: Install build tools
+      shell: bash
+      run: |
+        # Tools only (they run on the build machine); no libraries from brew
+        # end up in the app.
+        brew install autoconf automake libtool pkgconf nasm create-dmg || true
+        for t in autoconf automake pkg-config nasm create-dmg cmake; do
+          command -v "$t" >/dev/null || { echo "::error::missing tool $t"; exit 1; }
+        done
+
+    # ----- universal2 libraries (cached) ------------------------------------
+    - name: Restore universal2 libraries
+      id: libcache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/msp-libs
+        key: msp-libs-${{ runner.os }}-macos15-${{ env.MSP_LIB_CACHE_VERSION }}-${{ env.MSP_LIBRARIES }}-${{ hashFiles('MSPBuildSystem/libraries/source_urls.sh', 'MSPBuildSystem/libraries/ogg.sh', 'MSPBuildSystem/libraries/vorbis.sh', 'MSPBuildSystem/libraries/theora.sh', 'MSPBuildSystem/libraries/png.sh', 'MSPBuildSystem/libraries/jpeg-turbo.sh', 'MSPBuildSystem/libraries/sdl2.sh', 'MSPBuildSystem/libraries/sdl2_image.sh', 'MSPBuildSystem/common/get_source.sh', 'MSPBuildSystem/common/cmake_build.sh', 'MSPBuildSystem/common/cmake_build_lipo.sh', 'MSPBuildSystem/common/make_build.sh') }}
+
+    - name: Install cached universal2 libraries
+      if: steps.libcache.outputs.cache-hit == 'true'
+      shell: bash
+      run: sudo tar -xpf ~/msp-libs/usr-local.tar -C /
+
+    - name: Build universal2 libraries with MSP scripts
+      if: steps.libcache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        snapshot() { sudo find /usr/local -mindepth 1 \( -type f -o -type l \) 2>/dev/null | sort; }
+        snapshot > /tmp/usrlocal-before.txt
+
+        cd MSPBuildSystem/libraries
+        for lib in $MSP_LIBRARIES; do
+          echo "::group::MSP library: $lib"
+          # The MSP library scripts are not written for `set -e` (they call
+          # optional ./autogen.sh / ./bootstrap), so the result is checked
+          # in the next step instead.
+          bash "./${lib}.sh" || echo "::warning::${lib}.sh exited non-zero"
+          echo "::endgroup::"
+        done
+
+        snapshot > /tmp/usrlocal-after.txt
+        comm -13 /tmp/usrlocal-before.txt /tmp/usrlocal-after.txt > /tmp/usrlocal-new.txt
+        mkdir -p ~/msp-libs
+        sudo tar -cf ~/msp-libs/usr-local.tar -T /tmp/usrlocal-new.txt
+        sudo chown "$USER" ~/msp-libs/usr-local.tar
+
+    - name: Verify universal2 libraries
+      shell: bash
+      run: |
+        fail=0
+        for pc in sdl2 SDL2_image ogg vorbis vorbisfile theoradec; do
+          if pkg-config --exists "$pc"; then
+            echo "ok  $pc $(pkg-config --modversion "$pc")"
+          else
+            echo "::error::pkg-config cannot find $pc in /usr/local"; fail=1
+          fi
+        done
+        for lib in libSDL2-2.0.0 libSDL2_image-2.0.0 libogg.0 libvorbis.0 libvorbisfile.3 libtheoradec.1 libpng16.16; do
+          f="/usr/local/lib/${lib}.dylib"
+          archs=$(lipo -archs "$f" 2>/dev/null || true)
+          if [[ "$archs" == *arm64* && "$archs" == *x86_64* ]]; then
+            echo "ok  $f [$archs]"
+          else
+            echo "::error::$f is missing or not universal2 (archs: ${archs:-none})"; fail=1
+          fi
+        done
+        # TFE loads and saves PNGs through SDL_image.
+        IMG_DEPS=$(otool -L /usr/local/lib/libSDL2_image-2.0.0.dylib 2>/dev/null || true)
+        [[ "$IMG_DEPS" == *libpng* ]] \
+          || { echo "::error::SDL2_image was built without PNG support"; fail=1; }
+        [[ "$IMG_DEPS" == *libjpeg* ]] \
+          || echo "::warning::SDL2_image was built without JPEG support"
+        exit $fail
+
+    - name: Save universal2 libraries
+      if: steps.libcache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/msp-libs
+        key: ${{ steps.libcache.outputs.cache-primary-key }}
+
+    # ----- signing setup ----------------------------------------------------
+    # Optional repository secrets for a properly signed + notarized DMG:
+    #   MACOS_CERTIFICATE_P12        base64 of the "Developer ID Application" .p12
+    #   MACOS_CERTIFICATE_PASSWORD   password of that .p12
+    #   MACOS_SIGNING_IDENTITY       e.g. "Developer ID Application: Name (TEAMID)"
+    #   APPSTORE_API_KEY_P8          base64 of the App Store Connect AuthKey_XXXX.p8
+    #   APPSTORE_API_KEY_ID          key id
+    #   APPSTORE_API_ISSUER_ID       issuer id
+    # Without them (and always on pull requests from forks) the app is
+    # ad-hoc signed and not notarized.
+    - name: Configure code signing
+      id: signing
+      shell: bash
+      env:
+        MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+        MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+        APPSTORE_API_KEY_P8: ${{ secrets.APPSTORE_API_KEY_P8 }}
+        APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+        APPSTORE_API_ISSUER_ID: ${{ secrets.APPSTORE_API_ISSUER_ID }}
+      run: |
+        VALUES=MSPBuildSystem/common/signing_values.local
+        SIGN_SCRIPT=MSPBuildSystem/common/sign_and_notarize.sh
+
+        if [ -n "$MACOS_CERTIFICATE_P12" ] && [ -n "$MACOS_SIGNING_IDENTITY" ]; then
+          echo "Signing with Developer ID certificate"
+          KEYCHAIN="$RUNNER_TEMP/tfe-signing.keychain-db"
+          KEYCHAIN_PW="$(openssl rand -hex 16)"
+          echo "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PW" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PW" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          IDENTITY="$MACOS_SIGNING_IDENTITY"
+        else
+          echo "No signing certificate configured: ad-hoc signing"
+          IDENTITY="-"
+          # Hardened runtime + ad-hoc signing makes dyld refuse the bundled
+          # dylibs (library validation needs a Team ID), so drop it here.
+          sed -i '' 's/--options runtime //' "$SIGN_SCRIPT"
+          ! grep -q -- '--options runtime' "$SIGN_SCRIPT" \
+            || { echo "::error::could not adjust $SIGN_SCRIPT for ad-hoc signing"; exit 1; }
+        fi
+
+        NOTARIZE=""
+        if [ "$IDENTITY" != "-" ] && [ -n "$APPSTORE_API_KEY_P8" ] \
+           && [ -n "$APPSTORE_API_KEY_ID" ] && [ -n "$APPSTORE_API_ISSUER_ID" ]; then
+          echo "$APPSTORE_API_KEY_P8" | base64 --decode \
+            > "MSPBuildSystem/common/AuthKey_${APPSTORE_API_KEY_ID}.p8"
+          NOTARIZE="notarize"
+        fi
+
+        # Read by sign_and_notarize.sh
+        {
+          echo "SIGNING_IDENTITY=\"${IDENTITY}\""
+          echo "AUTH_KEY_FILENAME=\"AuthKey_${APPSTORE_API_KEY_ID}.p8\""
+          echo "AUTH_KEY_ID=\"${APPSTORE_API_KEY_ID}\""
+          echo "AUTH_KEY_ISSUER_ID=\"${APPSTORE_API_ISSUER_ID}\""
+        } > "$VALUES"
+
+        echo "notarize=$NOTARIZE" >> "$GITHUB_OUTPUT"
+
+    # ----- build, bundle, sign, package -------------------------------------
+    - name: Prepare MSP TheForceEngine script
+      shell: bash
+      run: |
+        SCRIPT=MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh
+        # Pass this repo's feature flags into the script's cmake call.
+        sed -i '' 's|-DGIT_EXECUTABLE=OFF \\$|-DGIT_EXECUTABLE=OFF ${TFE_EXTRA_CMAKE_ARGS} \\|' "$SCRIPT"
+        grep -q 'TFE_EXTRA_CMAKE_ARGS' "$SCRIPT" \
+          || { echo "::error::could not add TFE_EXTRA_CMAKE_ARGS to $SCRIPT (did upstream change?)"; exit 1; }
+
+    - name: Work out version
+      id: version
+      shell: bash
+      working-directory: TheForceEngine
+      run: |
+        V=$(git describe --tags --match 'v[0-9]*' --abbrev=7 2>/dev/null || true)
+        V=${V#v}
+        [ -n "$V" ] || V="0.0.0-$(git rev-parse --short HEAD)"
+        echo "Version: $V"
+        echo "version=$V" >> "$GITHUB_OUTPUT"
+
+    - name: Build app and DMG (macsourceports_universal2.sh)
+      shell: bash
+      working-directory: MSPBuildSystem/TheForceEngine
+      run: |
+        /bin/bash ./macsourceports_universal2.sh \
+          "${{ steps.signing.outputs.notarize }}" \
+          "${{ steps.version.outputs.version }}"
+
+    - name: Verify app bundle
+      shell: bash
+      run: |
+        APP=$(ls -d MSPBuildSystem/TheForceEngine/release-*/TheForceEngine.app 2>/dev/null | head -1 || true)
+        DMG=$(ls MSPBuildSystem/TheForceEngine/release-*/TheForceEngine-*.dmg 2>/dev/null | head -1 || true)
+        [ -d "$APP" ] && [ -f "$DMG" ] || { echo "::error::no app/dmg produced"; exit 1; }
+        echo "App: $APP"; echo "DMG: $DMG"
+
+        BIN="$APP/Contents/MacOS/theforceengine_osx"
+        archs=$(lipo -archs "$BIN")
+        echo "Executable archs: $archs"
+        [[ "$archs" == *arm64* && "$archs" == *x86_64* ]] \
+          || { echo "::error::executable is not universal2"; exit 1; }
+
+        # Every library the app uses must come from inside the bundle or the OS.
+        fail=0
+        for f in "$BIN" "$APP"/Contents/Frameworks/*.dylib; do
+          [ -f "$f" ] && [ ! -L "$f" ] || continue
+          bad=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -E '^/(usr/local|opt/homebrew)/' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::$f links outside the bundle:"; echo "$bad"; fail=1
+          fi
+        done
+        echo "Bundled libraries:"; ls -1 "$APP/Contents/Frameworks"
+        codesign --verify --deep --strict --verbose=2 "$APP" || fail=1
+        exit $fail
+
+    - name: Upload DMG
+      uses: actions/upload-artifact@v4
+      with:
+        name: TheForceEngine-${{ steps.version.outputs.version }}-macOS-universal2
+        path: MSPBuildSystem/TheForceEngine/release-*/TheForceEngine-*.dmg
+        if-no-files-found: error
+
+    - name: Clean up signing keychain
+      if: always()
+      shell: bash
+      run: |
+        security delete-keychain "$RUNNER_TEMP/tfe-signing.keychain-db" 2>/dev/null || true
+        rm -f MSPBuildSystem/common/AuthKey_*.p8 MSPBuildSystem/common/signing_values.local
