@@ -55,7 +55,6 @@ namespace TFE_FrontEndUI
 
 		std::string name;
 		std::string relativePath;
-		std::string basePath;		// Directory containing the mod files (directory mods) or the zip file (zip mods).
 		std::string text;
 
 		bool invertImage = true;
@@ -602,7 +601,7 @@ namespace TFE_FrontEndUI
 			const bool versionPopupOpen = ImGui::IsPopupOpen(c_modVersionPopup);
 			bool launchMod = false;
 
-			float versionOffset = 0.0 ? selectedMod->versionSupported : 20.0;
+			const f32 versionOffset = selectedMod->versionSupported ? 0.0f : 20.0f;
 			ImGui::SetCursorPos(ImVec2(cursor.x + 90*uiScale, cursor.y + (320+versionOffset)*uiScale));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.0f, 0.0f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.0f, 0.0f, 1.0f));
@@ -670,6 +669,12 @@ namespace TFE_FrontEndUI
 			ImGui::PopStyleColor();
 			ImGui::EndChild();
 
+			// Close when clicking outside of the window, unless the version popup has (or just had) the focus.
+			if (!versionPopupOpen && !ImGui::IsPopupOpen(c_modVersionPopup) &&
+				!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_RootWindow))
+			{
+				open = false;
+			}
 			ImGui::End();
 
 			if (!open)
@@ -997,7 +1002,6 @@ namespace TFE_FrontEndUI
 				ModData& mod = s_mods.back();
 
 				mod.gobFiles = gobFiles;
-				mod.basePath = subDir;
 				mod.textFile = "";
 				for (size_t t = 0; t < txtFiles.size(); t++)
 				{
@@ -1115,7 +1119,6 @@ namespace TFE_FrontEndUI
 					s_mods.push_back({});
 					ModData& mod = s_mods.back();
 					mod.gobFiles.push_back(zipName);
-					mod.basePath = modPath;
 					mod.text = "";
 
 					char name[TFE_MAX_PATH];
