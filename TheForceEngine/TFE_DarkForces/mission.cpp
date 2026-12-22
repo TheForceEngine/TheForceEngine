@@ -277,14 +277,11 @@ namespace TFE_DarkForces
 		s_loadingFromSave = JTRUE;
 	}
 
-	// TFE: The task order matters - tasks are inserted at the head of the list, so the main task must be created
-	// *before* mission_setupTasks() (weapon, player, projectiles, etc.) so that those tasks run before it each frame.
-	// A new mission gets this order from mission_startTaskFunc(); the load-from-save path must reproduce it.
+	// TFE: The main task must be created before mission_setupTasks(), so that those those tasks run before it each frame. A new mission gets this order from mission_startTaskFunc()
+	// Then, keep it asleep until mission_startTaskFunc() has created the display, otherwise it would draw on the first task pass, before the render render display exists.
 	void mission_createMainTask()
 	{
 		s_mainTask = createTask("main task", mission_mainTaskFunc);
-		// Keep it asleep until mission_startTaskFunc() has finished setting up the display (see the load branch there),
-		// otherwise it would draw on the first task pass, before the render display exists.
 		task_setNextTick(s_mainTask, TASK_SLEEP);
 	}
 
