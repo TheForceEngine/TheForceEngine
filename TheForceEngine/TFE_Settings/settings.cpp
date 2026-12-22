@@ -19,7 +19,6 @@
 
 #ifdef __linux__
 #include "linux/steamlnx.h"
-#include <climits>
 #endif
 
 using namespace TFE_IniParser;
@@ -43,8 +42,8 @@ namespace TFE_Settings
 	static TFE_Settings_Game s_gameSettings = {};
 	static TFE_ModSettings s_modSettings = {};
 	static std::vector<char> s_iniBuffer;
-	static int tfeNumVersion[3] = { 0 };
-	
+	static int s_tfeNumVersion[3] = { 0 };
+
 
 	// Default container for game settings.
 	static TFE_Settings_Game s_defaultGameSettings = {};
@@ -158,7 +157,7 @@ namespace TFE_Settings
 			firstRun = false;
 			TFE_System::logWrite(LOG_WARNING, "Settings", "Cannot parse 'settings.ini' - recreating it.");
 		}
-					
+
 		firstRun = true;
 		autodetectGamePaths();
 		return writeToDisk();
@@ -167,7 +166,7 @@ namespace TFE_Settings
 	bool initTFEVersion()
 	{
 		static const char* tfeVersion = TFE_System::getVersionString();
-		if (!parseVersion(TFE_System::getVersionString(), tfeNumVersion))
+		if (!parseVersion(tfeVersion, s_tfeNumVersion))
 		{
 			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
 			return false;
@@ -1799,12 +1798,12 @@ namespace TFE_Settings
 		// Compare MAJOR, then MINOR, then BUILD. The first difference decides.
 		for (int i = 0; i < 3; i++)
 		{
-			if (modNumVersion[i] > tfeNumVersion[i])
+			if (modNumVersion[i] > s_tfeNumVersion[i])
 			{
 				TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Mod version %s is not supported by TFE version %s.", modVersion, TFE_System::getVersionString());
 				return false;
 			}
-			if (modNumVersion[i] < tfeNumVersion[i])
+			if (modNumVersion[i] < s_tfeNumVersion[i])
 			{
 				return true;
 			}
