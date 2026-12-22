@@ -166,10 +166,7 @@ namespace TFE_Settings
 	bool initTFEVersion()
 	{
 		const char* tfeVersion = TFE_System::getVersionString();
-
-		// Handle Linux formatting Ex: v1.22.420-69-gb28d856b or Windows 1.30.000 
-		const char* start = tfeVersion ? strpbrk(tfeVersion, "0123456789") : nullptr;
-		if (!start || sscanf(start, "%d.%d.%d", &s_tfeNumVersion[0], &s_tfeNumVersion[1], &s_tfeNumVersion[2]) != 3)
+		if (!parseVersion(tfeVersion, s_tfeNumVersion))
 		{
 			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
 			return false;
@@ -1757,15 +1754,13 @@ namespace TFE_Settings
 	}
 
 	// Parses "MAJOR.MINOR.BUILD" (e.g. "1.22.420") into out[0..2].
-	// Returns false if the string is null or any part is not a valid integer.
+	// Ignores trailing characters added by some compilers, Ex. v1.22.420-69-gb28d856b
 	bool parseVersion(const char* version, int out[3])
 	{
 		if (!version) { return false; }
 
-		int consumed = 0;
-		int count = sscanf(version, "%d.%d.%d%n", &out[0], &out[1], &out[2], &consumed);
-
-		return count == 3 && version[consumed] == '\0';
+		int count = sscanf(version, "%d.%d.%d", &out[0], &out[1], &out[2]);
+		return count == 3;
 	}
 
 	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq)
