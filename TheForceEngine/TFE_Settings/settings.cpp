@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "gameSourceData.h"
+#include <TFE_Archive/archive.h>
 #include <TFE_FileSystem/filestream.h>
 #include <TFE_FileSystem/fileutil.h>
 #include <TFE_FileSystem/paths.h>
@@ -41,6 +42,8 @@ namespace TFE_Settings
 	static TFE_Settings_Game s_gameSettings = {};
 	static TFE_ModSettings s_modSettings = {};
 	static std::vector<char> s_iniBuffer;
+	static int s_tfeNumVersion[3] = { 0 };
+
 
 	// Default container for game settings.
 	static TFE_Settings_Game s_defaultGameSettings = {};
@@ -158,6 +161,17 @@ namespace TFE_Settings
 		firstRun = true;
 		autodetectGamePaths();
 		return writeToDisk();
+	}
+
+	bool initTFEVersion()
+	{
+		const char* tfeVersion = TFE_System::getVersionString();
+		if (!parseVersion(tfeVersion, s_tfeNumVersion))
+		{
+			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
+			return false;
+		}
+		return true;
 	}
 
 	void shutdown()
@@ -1739,7 +1753,63 @@ namespace TFE_Settings
 		}
 	}
 
-	void loadCustomModSettings()
+	// Parses "MAJOR.MINOR.BUILD" (e.g. "1.22.420") into out[0..2].
+	// Ignores trailing characters added by some compilers, Ex. v1.22.420-69-gb28d856b
+	bool parseVersion(const char* version, int out[3])
+	{
+		if (!version) { return false; }
+
+		int count = sscanf(version, "%d.%d.%d", &out[0], &out[1], &out[2]);
+		return count == 3;
+	}
+
+	bool getModConfVersionReq(const char* modConfText, std::string& outVersionReq)
+	{
+		outVersionReq.clear();
+		if (!modConfText) { return false; }
+
+
+		cJSON* root = cJSON_Parse(modConfText);
+		if (!root) { return false; }
+
+		for (const cJSON* curElem = root->child; curElem; curElem = curElem->next)
+		{
+			if (curElem->string && strcasecmp(curElem->string, "TFE_VERSION_REQ") == 0 && cJSON_IsString(curElem) && curElem->valuestring)
+			{
+				outVersionReq = curElem->valuestring;
+				break;
+			}
+		}
+		cJSON_Delete(root);
+		return !outVersionReq.empty();
+	}
+
+	bool isModVersionSupported(const char* modVersion)
+	{
+		int modNumVersion[3] = { 0 };		
+		if (!parseVersion(modVersion, modNumVersion))
+		{
+			TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Unable to parse mod version '%s' (expected MAJOR.MINOR.BUILD).", modVersion ? modVersion : "(null)");
+			return true;
+		}
+
+		// Compare MAJOR, then MINOR, then BUILD. The first difference decides.
+		for (int i = 0; i < 3; i++)
+		{
+			if (modNumVersion[i] > s_tfeNumVersion[i])
+			{
+				TFE_System::logWrite(LOG_WARNING, "MOD_CONF", "Mod version %s is not supported by TFE version %s.", modVersion, TFE_System::getVersionString());
+				return false;
+			}
+			if (modNumVersion[i] < s_tfeNumVersion[i])
+			{
+				return true;
+			}
+		}
+		return true;  // Versions are equal.
+	}
+
+	void loadCustomModSettings(Archive* modZip)
 	{
 		// Reset mod settings and overrides.
 		TFE_Settings::clearModSettings();
@@ -1747,7 +1817,12 @@ namespace TFE_Settings
 
 		FilePath filePath;
 		FileStream file;
-		if (!TFE_Paths::getFilePath("MOD_CONF.txt", &filePath)) { return; }
+		// Check the mod ZIP first, then fall back to the normal search (which includes the GOB).
+		// This will speed up loading and make it easier to manage
+		// If the MOD_CONF is now in the zip folder versus the GOB
+		filePath.archive = modZip;
+		filePath.index = modZip ? modZip->getFileIndex("MOD_CONF.txt") : INVALID_FILE;
+		if (filePath.index == INVALID_FILE && !TFE_Paths::getFilePath("MOD_CONF.txt", &filePath)) { return; }
 		if (!file.open(&filePath, FileStream::MODE_READ)) { return; }
 
 		TFE_System::logWrite(LOG_MSG, "MOD_CONF", "Parsing MOD_CONF.txt for custom mod.");

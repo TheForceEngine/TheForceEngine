@@ -15,6 +15,7 @@
 #include <TFE_Asset/imageAsset.h>
 #include <TFE_Archive/zipArchive.h>
 #include <TFE_Archive/gobMemoryArchive.h>
+#include <TFE_Archive/gobArchive.h>
 #include <TFE_Input/inputMapping.h>
 #include <TFE_Asset/imageAsset.h>
 #include <TFE_Ui/ui.h>
@@ -57,6 +58,10 @@ namespace TFE_FrontEndUI
 		std::string text;
 
 		bool invertImage = true;
+
+		// TFE version requirement from MOD_CONF.txt (TFE_VERSION_REQ), read when the mod is listed.
+		bool versionSupported = true;
+		std::string versionReq;
 	};
 	static std::vector<ModData> s_mods;
 	static std::vector<ModData*> s_filteredMods;
@@ -78,12 +83,18 @@ namespace TFE_FrontEndUI
 	static bool s_filterUpdated = false;
 	static bool s_modsRead = false;
 
+	static const char* c_modVersionPopup = "Mod Version Warning";
+	static const char* c_modConfName = "MOD_CONF.txt";
+
 	void fixupName(char* name);
 	void readFromQueue(size_t itemsPerFrame);
-	bool parseNameFromText(const char* textFileName, const char* path, char* name, std::string* fullText);
-	void extractPosterFromImage(const char* baseDir, const char* zipFile, const char* imageFileName, UiTexture* poster);
-	bool extractPosterFromMod(const char* baseDir, const char* archiveFileName, UiTexture* poster);
+	bool parseNameFromText(const char* textFileName, const char* path, char* name, std::string* fullText, ZipArchive* zip = nullptr);
+	void extractPosterFromImage(const char* baseDir, ZipArchive* zip, const char* imageFileName, UiTexture* poster);
+	bool extractPosterFromMod(const char* baseDir, const char* archiveFileName, UiTexture* poster, ZipArchive* zip = nullptr);
 	void filterMods(bool filterByName, bool sort = true);
+	void setModVersionReq(ModData* mod, const std::vector<char>& modConf);
+	bool isModConfFile(const char* fileName);
+	bool readModConf(ZipArchive* zip, std::vector<char>& outText);
 
 	bool sortQueueByName(QueuedRead& a, QueuedRead& b)
 	{
@@ -576,27 +587,76 @@ namespace TFE_FrontEndUI
 			ImGui::Text("File: %s", s_filteredMods[s_selectedMod]->gobFiles[0].c_str());
 			ImGui::PopStyleColor();
 
-			ImGui::SetCursorPos(ImVec2(cursor.x + 90*uiScale, cursor.y + 320*uiScale));
+			// Warn if this version of TFE is older than the one the mod requires.
+			ModData* selectedMod = s_filteredMods[s_selectedMod];
+			if (!selectedMod->versionSupported)
+			{
+				ImGui::SetCursorPosX(cursor.x + 10*uiScale);
+				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.2f, 1.0f));
+				ImGui::Text("Requires TFE %s or newer", selectedMod->versionReq.c_str());
+				ImGui::SetCursorPosX(cursor.x + 10*uiScale);
+				ImGui::Text("(You have %s)", TFE_System::getVersionString());
+				ImGui::PopStyleColor();
+			}
+			const bool versionPopupOpen = ImGui::IsPopupOpen(c_modVersionPopup);
+			bool launchMod = false;
+
+			const f32 versionOffset = selectedMod->versionSupported ? 0.0f : 20.0f;
+			ImGui::SetCursorPos(ImVec2(cursor.x + 90*uiScale, cursor.y + (320+versionOffset)*uiScale));
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.5f, 0.0f, 0.0f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.8f, 0.0f, 0.0f, 1.0f));
 			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(1.0f, 0.0f, 0.0f, 1.0f));
 			if (ImGui::Button("PLAY", ImVec2(128*uiScale, 32*uiScale)))
 			{
+				if (selectedMod->versionSupported)
+				{
+					launchMod = true;
+				}
+				else
+				{
+					// Ask the player to confirm before starting a mod that needs a newer TFE.
+					ImGui::OpenPopup(c_modVersionPopup);
+				}
+			}
+			ImGui::PopStyleColor(3);
+
+			ImGui::SetCursorPos(ImVec2(cursor.x + 90*uiScale, cursor.y + (360+versionOffset)*uiScale));
+			if (ImGui::Button("CANCEL", ImVec2(128*uiScale, 32*uiScale)) || (!versionPopupOpen && TFE_Input::keyPressed(KEY_ESCAPE)))
+			{
+				open = false;
+			}
+
+			if (ImGui::BeginPopupModal(c_modVersionPopup, NULL, ImGuiWindowFlags_AlwaysAutoResize))
+			{
+				ImGui::Text("This mod requires The Force Engine %s or newer.", selectedMod->versionReq.c_str());
+				ImGui::Text("You are running version %s.", TFE_System::getVersionString());
+				ImGui::Spacing();
+				ImGui::Text("The mod may not work correctly. Start it anyway?");
+				ImGui::Spacing();
+				ImGui::SameLine(90.0f, 32.0f * uiScale);
+				if (ImGui::Button("OK", ImVec2(120 * uiScale, 0)) || TFE_Input::keyPressed(KEY_RETURN))
+				{
+					launchMod = true;
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::SameLine(380.0f, 32.0f * uiScale);
+				if (ImGui::Button("Cancel", ImVec2(120 * uiScale, 0)) || TFE_Input::keyPressed(KEY_ESCAPE))
+				{
+					ImGui::CloseCurrentPopup();
+				}
+				ImGui::EndPopup();
+			}
+
+			if (launchMod)
+			{
 				char selectedModCmd[TFE_MAX_PATH];
-				sprintf(selectedModCmd, "-u%s%s", s_filteredMods[s_selectedMod]->relativePath.c_str(), s_filteredMods[s_selectedMod]->gobFiles[0].c_str());
+				sprintf(selectedModCmd, "-u%s%s", selectedMod->relativePath.c_str(), selectedMod->gobFiles[0].c_str());
 				setSelectedMod(selectedModCmd);
 
 				setState(APP_STATE_GAME);
 				clearMenuState();
 				open = false;
 				retFromLoader = true;
-			}
-			ImGui::PopStyleColor(3);
-
-			ImGui::SetCursorPos(ImVec2(cursor.x + 90*uiScale, cursor.y + 360*uiScale));
-			if (ImGui::Button("CANCEL", ImVec2(128*uiScale, 32*uiScale)) || TFE_Input::keyPressed(KEY_ESCAPE))
-			{
-				open = false;
 			}
 
 			ImGui::PopFont();
@@ -609,7 +669,9 @@ namespace TFE_FrontEndUI
 			ImGui::PopStyleColor();
 			ImGui::EndChild();
 
-			if (!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_RootWindow))
+			// Close when clicking outside of the window, unless the version popup has (or just had) the focus.
+			if (!versionPopupOpen && !ImGui::IsPopupOpen(c_modVersionPopup) &&
+				!ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows | ImGuiFocusedFlags_RootWindow))
 			{
 				open = false;
 			}
@@ -637,42 +699,34 @@ namespace TFE_FrontEndUI
 		}
 	}
 
-	bool parseNameFromText(const char* textFileName, const char* path, char* name, std::string* fullText)
+	bool parseNameFromText(const char* textFileName, const char* path, char* name, std::string* fullText, ZipArchive* zip)
 	{
 		if (!textFileName || textFileName[0] == 0) { return false; }
 
-		const size_t len = strlen(textFileName);
-		const char* ext = &textFileName[len - 3];
 		size_t textLen = 0;
-		if (strcasecmp(ext, "zip") == 0)
+		if (zip)
 		{
-			ZipArchive zipArchive;
-			char zipPath[TFE_MAX_PATH];
-			sprintf(zipPath, "%s%s", path, textFileName);
-			if (zipArchive.open(zipPath))
+			s32 txtIndex = -1;
+			const u32 count = zip->getFileCount();
+			for (u32 i = 0; i < count; i++)
 			{
-				s32 txtIndex = -1;
-				const u32 count = zipArchive.getFileCount();
-				for (u32 i = 0; i < count; i++)
+				const char* name = zip->getFileName(i);
+				const size_t nameLen = strlen(name);
+				const char* zext = &name[nameLen - 3];
+				if (strcasecmp(zext, "txt") == 0 && !isModConfFile(name))
 				{
-					const char* name = zipArchive.getFileName(i);
-					const size_t nameLen = strlen(name);
-					const char* zext = &name[nameLen - 3];
-					if (strcasecmp(zext, "txt") == 0)
-					{
-						txtIndex = i;
-						break;
-					}
+					txtIndex = i;
+					break;
 				}
+			}
 
-				if (txtIndex >= 0 && zipArchive.openFile(txtIndex))
-				{
-					textLen = zipArchive.getFileLength();
-					s_fileBuffer.resize(textLen + 1);
-					s_fileBuffer[0] = 0;
-					zipArchive.readFile(s_fileBuffer.data(), textLen);
-					zipArchive.closeFile();
-				}
+			if (txtIndex >= 0 && zip->openFile(txtIndex))
+			{
+				textLen = zip->getFileLength();
+				s_fileBuffer.resize(textLen + 1);
+				s_fileBuffer[0] = 0;
+				zip->readFile(s_fileBuffer.data(), textLen);
+				zip->closeFile();
 			}
 		}
 		else
@@ -948,7 +1002,16 @@ namespace TFE_FrontEndUI
 				ModData& mod = s_mods.back();
 
 				mod.gobFiles = gobFiles;
-				mod.textFile = txtFiles.empty() ? "" : txtFiles[0];
+				mod.textFile = "";
+				for (size_t t = 0; t < txtFiles.size(); t++)
+				{
+					// MOD_CONF.txt is configuration don't show it in description. 
+					if (!isModConfFile(txtFiles[t].c_str()))
+					{
+						mod.textFile = txtFiles[t];
+						break;
+					}
+				}
 				mod.imageFile = imgFiles.empty() ? "" : imgFiles[0];
 				mod.text = "";
 
@@ -987,6 +1050,29 @@ namespace TFE_FrontEndUI
 				}
 
 				mod.name = name;
+
+				// Read the TFE version requirement now so selecting the mod doesn't have to touch the disk.
+				// Only a loose MOD_CONF.txt is supported, the GOB is never checked.
+				std::vector<char> modConf;
+				bool foundConf = false;
+				for (size_t t = 0; t < txtFiles.size() && !foundConf; t++)
+				{
+					if (!isModConfFile(txtFiles[t].c_str())) { continue; }
+					char confPath[TFE_MAX_PATH];
+					snprintf(confPath, TFE_MAX_PATH, "%s%s", subDir, txtFiles[t].c_str());
+					FileStream confFile;
+					if (confFile.open(confPath, Stream::MODE_READ))
+					{
+						const size_t len = confFile.getSize();
+						modConf.resize(len + 1);
+						confFile.readBuffer(modConf.data(), (u32)len);
+						modConf[len] = 0;
+						confFile.close();
+						foundConf = len > 0;
+					}
+				}
+
+				if (foundConf) { setModVersionReq(&mod, modConf); }
 			}
 			else
 			{
@@ -1036,7 +1122,7 @@ namespace TFE_FrontEndUI
 					mod.text = "";
 
 					char name[TFE_MAX_PATH];
-					if (!parseNameFromText(mod.gobFiles[0].c_str(), modPath, name, &mod.text))
+					if (!parseNameFromText(mod.gobFiles[0].c_str(), modPath, name, &mod.text, &zipArchive))
 					{
 						const char* gobFileName = mod.gobFiles[0].c_str();
 						memcpy(name, gobFileName, strlen(gobFileName) - 4);
@@ -1045,20 +1131,21 @@ namespace TFE_FrontEndUI
 					}
 					mod.name = name;
 
+					// Only MOD_CONF.txt in the ZIP is supported, the GOB is never checked since it would have to be decompressed.
+					std::vector<char> modConf;
+					if (readModConf(&zipArchive, modConf)) { setModVersionReq(&mod, modConf); }
+
 					if (jpgFileIndex < 0)
 					{
-						if (!extractPosterFromMod(modPath, mod.gobFiles[0].c_str(), &mod.image))
+						mod.invertImage = true;
+						if (!extractPosterFromMod(modPath, zipName, &mod.image, &zipArchive))
 						{
 							s_mods.pop_back();
-						}
-						else
-						{
-							mod.invertImage = true;
 						}
 					}
 					else
 					{
-						extractPosterFromImage(modPath, mod.gobFiles[0].c_str(), zipArchive.getFileName(jpgFileIndex), &mod.image);
+						extractPosterFromImage(modPath, &zipArchive, zipArchive.getFileName(jpgFileIndex), &mod.image);
 						mod.invertImage = false;
 					}
 				}
@@ -1076,21 +1163,16 @@ namespace TFE_FrontEndUI
 		}
 	}
 
-	void extractPosterFromImage(const char* baseDir, const char* zipFile, const char* imageFileName, UiTexture* poster)
+	void extractPosterFromImage(const char* baseDir, ZipArchive* zip, const char* imageFileName, UiTexture* poster)
 	{
-		if (zipFile && zipFile[0])
+		if (zip)
 		{
-			char zipPath[TFE_MAX_PATH];
-			sprintf(zipPath, "%s%s", baseDir, zipFile);
-
-			ZipArchive zipArchive;
-			if (!zipArchive.open(zipPath)) { return; }
-			if (zipArchive.openFile(imageFileName))
+			if (zip->openFile(imageFileName))
 			{
-				size_t imageSize = zipArchive.getFileLength();
+				size_t imageSize = zip->getFileLength();
 				s_imageBuffer.resize(imageSize);
-				zipArchive.readFile(s_imageBuffer.data(), imageSize);
-				zipArchive.closeFile();
+				zip->readFile(s_imageBuffer.data(), imageSize);
+				zip->closeFile();
 
 				SDL_Surface* image = TFE_Image::loadFromMemory((u8*)s_imageBuffer.data(), imageSize);
 				if (image)
@@ -1103,7 +1185,6 @@ namespace TFE_FrontEndUI
 					TFE_Image::free(image);
 				}
 			}
-			zipArchive.close();
 		}
 		else
 		{
@@ -1121,7 +1202,7 @@ namespace TFE_FrontEndUI
 		}
 	}
 
-	bool extractPosterFromMod(const char* baseDir, const char* archiveFileName, UiTexture* poster)
+	bool extractPosterFromMod(const char* baseDir, const char* archiveFileName, UiTexture* poster, ZipArchive* zip)
 	{
 		// Extract a "poster", if possible, from the GOB file.
 		// And then save it as a JPG in /ProgramData/TheForceEngine/ModPosters/NAME.jpg
@@ -1131,59 +1212,51 @@ namespace TFE_FrontEndUI
 		sprintf(srcPathTex, "%s%s", TFE_Paths::getPath(PATH_SOURCE_DATA), "TEXTURES.GOB");
 
 		GobMemoryArchive gobMemArchive;
-		const size_t len = strlen(archiveFileName);
-		const char* archiveExt = &archiveFileName[len - 3];
 		Archive* archiveMod = nullptr;
 		bool archiveIsGob = true;
 		bool validGob = false;
-		if (strcasecmp(archiveExt, "zip") == 0)
+		if (zip)
 		{
 			archiveIsGob = false;
 
-			ZipArchive zipArchive;
-			if (zipArchive.open(modPath))
+			// Find the gob...
+			s32 gobIndex = -1;
+			const u32 count = zip->getFileCount();
+			for (u32 i = 0; i < count; i++)
 			{
-				// Find the gob...
-				s32 gobIndex = -1;
-				const u32 count = zipArchive.getFileCount();
-				for (u32 i = 0; i < count; i++)
+				const char* name = zip->getFileName(i);
+				const size_t nameLen = strlen(name);
+				const char* zext = &name[nameLen - 3];
+				if (strcasecmp(zext, "gob") == 0)
 				{
-					const char* name = zipArchive.getFileName(i);
-					const size_t nameLen = strlen(name);
-					const char* zext = &name[nameLen - 3];
-					if (strcasecmp(zext, "gob") == 0)
+					gobIndex = i;
+					break;
+				}
+			}
+
+			if (gobIndex >= 0)
+			{
+				size_t bufferLen = zip->getFileLength(gobIndex);
+				u8* buffer = (u8*)malloc(bufferLen);
+				zip->openFile(gobIndex);
+				const size_t lengthRead = zip->readFile(buffer, bufferLen);
+				zip->closeFile();
+
+				bool archiveRead = false;
+				if (lengthRead > 0)
+				{
+					archiveRead = gobMemArchive.open(buffer, bufferLen);
+					if (archiveRead)
 					{
-						gobIndex = i;
-						break;
+						archiveMod = &gobMemArchive;
+						validGob = true;
 					}
 				}
-
-				if (gobIndex >= 0)
+				
+				if (!archiveRead)
 				{
-					size_t bufferLen = zipArchive.getFileLength(gobIndex);
-					u8* buffer = (u8*)malloc(bufferLen);
-					zipArchive.openFile(gobIndex);
-					const size_t lengthRead = zipArchive.readFile(buffer, bufferLen);
-					zipArchive.closeFile();
-
-					bool archiveRead = false;
-					if (lengthRead > 0)
-					{
-						archiveRead = gobMemArchive.open(buffer, bufferLen);
-						if (archiveRead)
-						{
-							archiveMod = &gobMemArchive;
-							validGob = true;
-						}
-					}
-					
-					if (!archiveRead)
-					{
-						TFE_System::logWrite(LOG_ERROR, "ModLoader", "Cannot open zip: '%s'", modPath);
-					}
+					TFE_System::logWrite(LOG_ERROR, "ModLoader", "Cannot open zip: '%s'", modPath);
 				}
-
-				zipArchive.close();
 			}
 		}
 		else
@@ -1239,5 +1312,52 @@ namespace TFE_FrontEndUI
 		}
 
 		return validGob;
+	}
+
+	//////////////////////////////////////////////////////////////////
+	// MOD_CONF.txt version requirement.
+	//////////////////////////////////////////////////////////////////
+	bool isModConfFile(const char* fileName)
+	{
+		if (!fileName) { return false; }
+		// Compare against the file name only, zip entries may include a folder.
+		const char* baseName = fileName;
+		for (const char* c = fileName; *c; c++)
+		{
+			if (*c == '/' || *c == '\\') { baseName = c + 1; }
+		}
+		return strcasecmp(baseName, c_modConfName) == 0;
+	}
+
+	// Reads MOD_CONF.txt from an already open ZIP, if present.
+	bool readModConf(ZipArchive* zip, std::vector<char>& outText)
+	{
+		const u32 count = zip->getFileCount();
+		for (u32 i = 0; i < count; i++)
+		{
+			if (!isModConfFile(zip->getFileName(i))) { continue; }
+			if (!zip->openFile(i)) { return false; }
+
+			const size_t len = zip->getFileLength();
+			outText.resize(len + 1);
+			zip->readFile(outText.data(), len);
+			outText[len] = 0;
+			zip->closeFile();
+			return len > 0;
+		}
+		return false;
+	}
+
+	void setModVersionReq(ModData* mod, const std::vector<char>& modConf)
+	{
+		mod->versionReq.clear();
+		if (modConf.empty() || !TFE_Settings::getModConfVersionReq(modConf.data(), mod->versionReq)) { return; }
+
+		mod->versionSupported = TFE_Settings::isModVersionSupported(mod->versionReq.c_str());
+		if (!mod->versionSupported)
+		{
+			TFE_System::logWrite(LOG_WARNING, "ModLoader", "Mod '%s' requires TFE %s or newer, current version is %s.",
+				mod->name.c_str(), mod->versionReq.c_str(), TFE_System::getVersionString());
+		}
 	}
 }

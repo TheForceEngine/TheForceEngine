@@ -954,6 +954,7 @@ namespace TFE_DarkForces
 	void loadCustomGob(const char* gobName)
 	{
 		FilePath archivePath;
+		Archive* modZip = nullptr;
 		s32 lfdIndex[MAX_MOD_LFD];
 		char lfdName[MAX_MOD_LFD][TFE_MAX_PATH];
 		char briefingName[TFE_MAX_PATH];
@@ -1173,6 +1174,7 @@ namespace TFE_DarkForces
 
 					// Add the ZIP archive itself.
 					TFE_Paths::addLocalArchive(zipArchive);
+					modZip = zipArchive;
 				}
 				else
 				{
@@ -1324,7 +1326,7 @@ namespace TFE_DarkForces
 			}
 		}
 
-		TFE_Settings::loadCustomModSettings();
+		TFE_Settings::loadCustomModSettings(modZip);
 	}
 
 	s32 loadLocalMessages()
