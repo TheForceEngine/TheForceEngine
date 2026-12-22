@@ -165,8 +165,11 @@ namespace TFE_Settings
 
 	bool initTFEVersion()
 	{
-		static const char* tfeVersion = TFE_System::getVersionString();
-		if (!parseVersion(tfeVersion, s_tfeNumVersion))
+		const char* tfeVersion = TFE_System::getVersionString();
+
+		// Handle Linux formatting Ex: v1.22.420-69-gb28d856b or Windows 1.30.000 
+		const char* start = tfeVersion ? strpbrk(tfeVersion, "0123456789") : nullptr;
+		if (!start || sscanf(start, "%d.%d.%d", &s_tfeNumVersion[0], &s_tfeNumVersion[1], &s_tfeNumVersion[2]) != 3)
 		{
 			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
 			return false;

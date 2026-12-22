@@ -589,9 +589,7 @@ int main(int argc, char* argv[])
 	TFE_System::init(s_refreshRate, graphics->vsync, c_gitVersion);
 	if (!TFE_Settings::initTFEVersion())
 	{
-		TFE_System::logWrite(LOG_CRITICAL, "Settings", "Cannot initialize TFE Version - check formatting!");
-		TFE_System::logClose();
-		return PROGRAM_ERROR;
+		TFE_System::logWrite(LOG_ERROR, "Settings", "Cannot initialize TFE Version - check formatting!");
 	}
 	// Setup the GPU Device and Window.
 	u32 windowFlags = 0;
