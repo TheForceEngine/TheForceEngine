@@ -1,5 +1,10 @@
-## Version 1.0 Release [Released]
-### Release: December 19, 2022
+---
+layout: page
+title: Roadmap
+---
+
+## Version 1.30.100 Release [Released]
+### Release: December 22, 2026
 With this release, TFE is a complete replacement for DosBox for most players. This release includes the perspective-correct GPU renderer. This milestone has been successfully reached.
 
 ## Linux Support
@@ -22,12 +27,17 @@ Built-in **level editor** for Dark Forces that can be used to make complete leve
 ### Alpha Released
 Most asset types are viewable and exportable, but only levels have an Asset Editor.
 
+## Extensive Mod Support
+*Finished*<br>
+TFE now has extensive MOD support with additional features through ForceScript. 
+
 ## Remaster HD Asset Support
-### Support for textures, sprites, frames, and HUD.
-Support for new cutscenes and mission briefings coming later.
+*Finished*<br>
+### Support for textures, sprites, frames, cutscenes and HUD.
+This version fully supports the remastered HD assets, including textures, sprites, frames, cutscenes. HUD elements are ready and be released in 2027.
 
 ## Towards Version 2.0
-### Estimated Release: Late 2025
+### Estimated Release: Post-2027
 * Support for enhanced features from Outlaws in the editor and in Dark Forces mods (such as slopes).
 * Outlaws editor support.
 * Outlaws single player support in TFE.
