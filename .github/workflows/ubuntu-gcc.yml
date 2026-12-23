@@ -7,10 +7,16 @@ on:
     branches: [ "master" ]
   workflow_dispatch: {}
 
+permissions:
+  contents: read
+
 env:
   BUILD_TYPE: Release
 
 jobs:
+  # ---------------------------------------------------------------------------
+  # Linux Section
+  # ---------------------------------------------------------------------------
   build:
     name: Build
     runs-on: ${{ matrix.runner }}
@@ -22,7 +28,6 @@ jobs:
           - ubuntu-latest
           - ubuntu-24.04-arm
           # - windows-latest
-          # - macos-latest
 
     steps:
     - uses: actions/checkout@v4
@@ -39,8 +44,172 @@ jobs:
           -DENABLE_FORCE_SCRIPT=ON \
           -DENABLE_EDITOR=ON \
           -DENABLE_OGV_CUTSCENES=ON
-          
 
     - name: Build
       shell: bash
       run: cmake --build ./build --config ${{env.BUILD_TYPE}}
+
+  # ---------------------------------------------------------------------------
+  # macOS: universal2 (Apple Silicon + Intel) .app in a .dmg, built with
+  # MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh
+  # Thanks to Tom Kidd for build assistance: github.com/tomkidd - here are the steps
+  #
+  #  1. Check out TFE and MSPBuildSystem side by side (MSP needs these paths)
+  #  2. Install build tools from Homebrew
+  #  3. Get universal2 libraries into /usr/local (cache, or MSP library scripts)
+  #  4. Prepare the MSP scripts: TFE feature flags, ad-hoc signing, TFE branding
+  #     (bundle ID, DMG background from .github/macos/, disk icon)
+  #  5. Work out the version from the latest git tag
+  #  6. Run the MSP script: build, bundle app, sign, make DMG
+  #  7. Upload the DMG as an artifact (kept 14 days)
+  #  8. Cache the libraries for the next run
+  # ---------------------------------------------------------------------------
+  macos:
+    name: macOS universal2 DMG
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    env:
+      # Rely on a specific commit of the MSPBuildSystem repo
+      MSP_BUILD_SYSTEM_REF: 1ad4cc3ca76434640bd34267ae0e339ed5a39538
+      MSP_LIBRARIES: ogg vorbis theora png jpeg-turbo sdl2 sdl2_image
+      # Bump to force the library cache to rebuild.
+      MSP_LIB_CACHE_VERSION: v2
+      PKG_CONFIG_LIBDIR: /usr/local/lib/pkgconfig:/usr/local/share/pkgconfig
+      TFE_BUNDLE_ID: io.github.theforceengine.tfe
+      TFE_EXTRA_CMAKE_ARGS: >-
+        -DCMAKE_BUILD_TYPE=Release
+        -DENABLE_FORCE_SCRIPT=ON
+        -DENABLE_EDITOR=ON
+        -DENABLE_OGV_CUTSCENES=ON
+
+    steps:
+    - name: Checkout TheForceEngine
+      uses: actions/checkout@v4
+      with:
+        path: TheForceEngine
+        fetch-depth: 0  
+
+    - name: Checkout MSPBuildSystem
+      uses: actions/checkout@v4
+      with:
+        repository: MacSourcePorts/MSPBuildSystem
+        ref: ${{ env.MSP_BUILD_SYSTEM_REF }}
+        path: MSPBuildSystem
+
+    - name: Install build tools
+      shell: bash
+      run: brew install autoconf automake libtool pkgconf nasm create-dmg || true
+
+    # ----- universal2 libraries (cached) ------------------------------------
+    - name: Restore universal2 libraries
+      id: libcache
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/msp-libs
+        key: msp-libs-macos15-${{ env.MSP_LIB_CACHE_VERSION }}-${{ env.MSP_BUILD_SYSTEM_REF }}-${{ env.MSP_LIBRARIES }}
+
+    - name: Install cached universal2 libraries
+      if: steps.libcache.outputs.cache-hit == 'true'
+      shell: bash
+      run: sudo tar -xpf ~/msp-libs/usr-local.tar -C /
+
+    - name: Build universal2 libraries with MSP scripts
+      if: steps.libcache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        snapshot() { sudo find /usr/local -mindepth 1 \( -type f -o -type l \) 2>/dev/null | sort; }
+        snapshot > /tmp/usrlocal-before.txt
+
+        cd MSPBuildSystem/libraries
+        for lib in $MSP_LIBRARIES; do
+          echo "::group::MSP library: $lib"
+          bash "./${lib}.sh" || echo "::warning::${lib}.sh exited non-zero"
+          echo "::endgroup::"
+        done
+
+        snapshot > /tmp/usrlocal-after.txt
+        comm -13 /tmp/usrlocal-before.txt /tmp/usrlocal-after.txt > /tmp/usrlocal-new.txt
+
+        NEW_DYLIBS=$(grep -E '^/usr/local/lib/[^/]+\.dylib$' /tmp/usrlocal-new.txt \
+          | while read -r f; do [ -L "$f" ] || echo "$f"; done || true)
+        for f in $NEW_DYLIBS; do
+          id=$(otool -D "$f" | tail -n +2)
+          if [[ "$id" == /usr/local/lib/* ]]; then
+            echo "install name: $id -> @rpath/$(basename "$id")"
+            sudo install_name_tool -id "@rpath/$(basename "$id")" "$f"
+          fi
+          for dep in $(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep '^/usr/local/lib/' || true); do
+            echo "  $(basename "$f"): $dep -> @rpath/$(basename "$dep")"
+            sudo install_name_tool -change "$dep" "@rpath/$(basename "$dep")" "$f"
+          done
+        done
+        mkdir -p ~/msp-libs
+        sudo tar -cf ~/msp-libs/usr-local.tar -T /tmp/usrlocal-new.txt
+        sudo chown "$USER" ~/msp-libs/usr-local.tar
+
+    # ----- build, bundle, sign, package -------------------------------------
+    - name: Prepare MSP scripts
+      shell: bash
+      run: |
+        SCRIPT=MSPBuildSystem/TheForceEngine/macsourceports_universal2.sh
+        SIGN_SCRIPT=MSPBuildSystem/common/sign_and_notarize.sh
+        
+        sed -i '' 's|-DGIT_EXECUTABLE=OFF \\$|-DGIT_EXECUTABLE=OFF ${TFE_EXTRA_CMAKE_ARGS} \\|' "$SCRIPT"
+        grep -q 'TFE_EXTRA_CMAKE_ARGS' "$SCRIPT" \
+          || { echo "::error::could not add TFE_EXTRA_CMAKE_ARGS to $SCRIPT (did upstream change?)"; exit 1; }
+
+        echo 'SIGNING_IDENTITY="-"' > MSPBuildSystem/common/signing_values.local
+        sed -i '' 's/--options runtime //' "$SIGN_SCRIPT"
+        ! grep -q -- '--options runtime' "$SIGN_SCRIPT" \
+          || { echo "::error::could not adjust $SIGN_SCRIPT for ad-hoc signing"; exit 1; }
+          
+        sed -i '' 's|^source \.\./common/constants\.sh$|&; export BUNDLE_ID="${TFE_BUNDLE_ID}"|' "$SCRIPT"
+        grep -q 'BUNDLE_ID="${TFE_BUNDLE_ID}"' "$SCRIPT" \
+          || { echo "::error::could not set the bundle ID in $SCRIPT"; exit 1; }
+
+        # TFE icon
+        tiffutil -cathidpicheck \
+          TheForceEngine/.github/macos/dmg_background.png \
+          TheForceEngine/.github/macos/dmg_background@2x.png \
+          -out MSPBuildSystem/common/msp_dmg_background.tiff
+        cp MSPBuildSystem/TheForceEngine/TheForceEngine.icns MSPBuildSystem/common/msp_dmg.icns
+
+    - name: Work out version
+      id: version
+      shell: bash
+      working-directory: TheForceEngine
+      run: |
+        V=$(git describe --tags --match 'v[0-9]*' --abbrev=7 2>/dev/null || true)
+        V=${V#v}
+        [ -n "$V" ] || V="0.0.0-$(git rev-parse --short HEAD)"
+        echo "version=$V" >> "$GITHUB_OUTPUT"
+
+    # ---------------------------------------------------------------------------
+    # NOTE: Why don't we notarize? We don't have a valid Apple Developer ID to sign with, so we can't notarize. 
+    # TFE is a free project and we don't want to pay for a developer account just to notarize the app.
+    # The script will still build and package the app into a DMG, but it won't be notarized. A user just needs
+    # to manually allow the app to run in System Preferences -> Security & Privacy -> General, after opening it the first time.
+    # ---------------------------------------------------------------------------
+    - name: Build app and DMG (macsourceports_universal2.sh)
+      shell: bash
+      working-directory: MSPBuildSystem/TheForceEngine
+      run: |        
+        /bin/bash ./macsourceports_universal2.sh "" "${{ steps.version.outputs.version }}"
+
+    # This is the important step - where we upload the DMG as an artifact for later download.
+    - name: Upload DMG
+      uses: actions/upload-artifact@v4
+      with:
+        name: TheForceEngine-${{ steps.version.outputs.version }}-macOS-universal2
+        path: MSPBuildSystem/TheForceEngine/release-*/TheForceEngine-*.dmg
+        if-no-files-found: error
+        retention-days: 14 
+
+    # Saved only after the app built, so a broken library build is never cached.
+    - name: Save universal2 libraries
+      if: steps.libcache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/msp-libs
+        key: ${{ steps.libcache.outputs.cache-primary-key }}
