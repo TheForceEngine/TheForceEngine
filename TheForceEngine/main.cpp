@@ -587,10 +587,13 @@ int main(int argc, char* argv[])
 	TFE_Settings_Window* windowSettings = TFE_Settings::getWindowSettings();
 	TFE_Settings_Graphics* graphics = TFE_Settings::getGraphicsSettings();
 	TFE_System::init(s_refreshRate, graphics->vsync, c_gitVersion);
+
+	// Parse the version into Major:Minor:Build
 	if (!TFE_Settings::initTFEVersion())
 	{
 		TFE_System::logWrite(LOG_ERROR, "Settings", "Cannot initialize TFE Version - check formatting!");
 	}
+
 	// Setup the GPU Device and Window.
 	u32 windowFlags = 0;
 	if (windowSettings->fullscreen || TFE_Settings::getTempSettings()->forceFullscreen)
