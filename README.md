@@ -26,6 +26,7 @@ On this system it is recommended to run “The Force Engine” in desktop mode
 * Mod Loader — simply place your mods in the `Mods` directory as zip files or directories.
 * High resolution and widescreen support — when using 320×200 you get the original software renderer. TFE also includes a floating‑point software renderer which supports widescreen, including ultrawide, and much higher resolutions.
 * GPU renderer with perspective correct pitch — play at much higher resolutions with improved performance.
+* Support for Dark Forces: Remastered assets, credits and cutscenes.
 * Extended Limits — TFE, by default, will support much higher limits than the original game’s “Jedi Engine” was capable of, which removes most of the HOM (Hall of Mirrors) issues in advanced mods.
 * Full input binding, mouse sensitivity adjustment, and controller support. Note however that menus currently **require a pointing input device, like a mouse or touchscreen**.
 * Optional quality‑of‑life improvements, such as full mouselook, aiming reticle, improved Boba Fett AI, autorun, and more.
@@ -99,6 +100,8 @@ This can be overridden by defining the `TFE_DATA_HOME` environment variable.
 * Start the engine by clicking on the “The Force Engine” desktop icon or by running `theforceengine` in a shell.
 
 ## MacOS
+
+All releases since 1.30.001 will now include a DMG package however packaging instructions are listed below. 
 
 Prerequisites available via Homebrew:
 
