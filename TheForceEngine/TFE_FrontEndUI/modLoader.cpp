@@ -595,7 +595,7 @@ namespace TFE_FrontEndUI
 				ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.35f, 0.2f, 1.0f));
 				ImGui::Text("Requires TFE %s or newer", selectedMod->versionReq.c_str());
 				ImGui::SetCursorPosX(cursor.x + 10*uiScale);
-				ImGui::Text("(You have %s)", TFE_System::getVersionString());
+				ImGui::Text("(You have %.18s)", TFE_System::getVersionString());
 				ImGui::PopStyleColor();
 			}
 			const bool versionPopupOpen = ImGui::IsPopupOpen(c_modVersionPopup);
