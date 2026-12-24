@@ -226,6 +226,12 @@ namespace LevelEditor
 		if (newSize.x != s_viewportSize.x || newSize.z != s_viewportSize.z || !s_viewportRt)
 		{
 			s_viewportSize = newSize;
+
+			// Small window sizes produce negative area for the viewport which
+			// becomes huge when cast to unsigned later in the render path.
+			// Ensure it stays minimum 1 to avoid GL crashes
+			s_viewportSize.x = std::max(s_viewportSize.x, 1);
+			s_viewportSize.z = std::max(s_viewportSize.z, 1);
 			TFE_RenderBackend::freeRenderTarget(s_viewportRt);
 			s_viewportRt = TFE_RenderBackend::createRenderTarget(s_viewportSize.x, s_viewportSize.z, true);
 		}
