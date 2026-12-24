@@ -166,7 +166,7 @@ namespace TFE_Settings
 	bool initTFEVersion()
 	{
 		const char* tfeVersion = TFE_System::getVersionString();
-		if (!parseVersion(tfeVersion, s_tfeNumVersion))
+		if (!parseVersion(strpbrk(tfeVersion, "0123456789"), s_tfeNumVersion))
 		{
 			TFE_System::logWrite(LOG_ERROR, "Settings", "Unable to parse TFE version '%s' (expected MAJOR.MINOR.BUILD). Fix this before recompiling", tfeVersion ? tfeVersion : "(null)");
 			return false;
