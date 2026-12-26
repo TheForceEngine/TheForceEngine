@@ -438,7 +438,7 @@ namespace TFE_Paths
         #ifdef __APPLE__
         uint32_t bufSize = (uint32_t)TFE_MAX_PATH;
         int rc = _NSGetExecutablePath(buf, &bufSize);
-        if (rc > 0) { return true; } 
+        if (rc == 0) { return true; } 
         #endif
         return false;
     }
