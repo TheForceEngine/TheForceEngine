@@ -55,7 +55,7 @@ namespace TFE_Editor
 	void setStartupDefaults()
 	{
 		// Set some sane defaults; the documents directory should do. If left blank, it attempts to create directories off the root volume.
-		char defaultEditorPath[TFE_MAX_PATH];
+		char defaultEditorPath[TFE_MAX_PATH] = {0};
 		TFE_Paths::appendPath(PATH_USER_DOCUMENTS, "editor", defaultEditorPath);
 		if (FileUtil::makeDirectory(defaultEditorPath))
 		{
@@ -68,7 +68,7 @@ namespace TFE_Editor
 		}
 
 		// Use self for the playtest engine
-		char binPath[TFE_MAX_PATH];
+		char binPath[TFE_MAX_PATH] = {0};
 		if (TFE_Paths::getProgramBinaryPath(binPath))
 		{
 			strcpy(s_editorConfig.darkForcesPort, binPath);
