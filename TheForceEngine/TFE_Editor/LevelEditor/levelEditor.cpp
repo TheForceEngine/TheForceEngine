@@ -4731,6 +4731,13 @@ namespace LevelEditor
 			showMessageBox("Error", "You need to set a source port before you can test.\nOpen the Level menu and choose Test Options to set.");
 			return;
 		}
+
+		if (!FileUtil::directoryExists(s_editorConfig.editorPath))
+		{
+			LE_ERROR("Directory: %s not found. Check Editor Path configuration.", s_editorConfig.editorPath);
+			return; // Early out, as FileUtil::makeDirectory doesn't recursively add linked directories
+		}
+
 		// Fix-up any issues that may cause a crash.
 		fixupLevel();
 

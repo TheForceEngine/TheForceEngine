@@ -171,6 +171,13 @@ namespace TFE_Paths
 		return true;
 	}
 
+	bool getProgramBinaryPath(char* binPath)
+	{
+		DWORD strLen = GetModuleFileNameA(NULL, binPath, TFE_MAX_PATH);
+		if (strLen > 0 && GetLastError() == ERROR_SUCCESS) { return true; }
+		else { return false; }
+	}
+
 	bool mapSystemPath(char* path)
 	{
 		// on windows, all of TFE's support files (Shaders, Fonts, ...)

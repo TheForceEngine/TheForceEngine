@@ -119,7 +119,12 @@ namespace TFE_Editor
 		s_programExiting = false;
 		loadFonts();
 		loadIcons();
-		loadConfig();
+		if (!loadConfig())
+		{
+			// First run
+			setStartupDefaults();
+			saveConfig();
+		}
 		AssetBrowser::init();
 		TFE_RenderShared::modelDraw_init();
 		thumbnail_init(64);

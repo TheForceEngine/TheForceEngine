@@ -1920,7 +1920,11 @@ namespace LevelEditor
 		if (!path || fileList.empty()) { return false; }
 
 		FILE* gob = fopen(path, "wb");
-		if (!gob) { return false; }
+		if (!gob)
+		{
+			LE_ERROR("Unable to write GOB: %s", path);
+			return false;
+		}
 
 		GobHeader header = { 0 };
 		header.GOB_MAGIC[0] = 'G';
