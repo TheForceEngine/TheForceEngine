@@ -3261,7 +3261,11 @@ namespace LevelEditor
 			if (iconButton(c_toolbarIcon[0], toolbarTooltips[0], false))
 			{
 				commitCurEntityChanges();
+				#ifdef _WIN32
 				play();
+				#else
+				LE_WARNING("Playtest not supported from this operating system");
+				#endif
 			}
 			ImGui::SameLine(0.0f, 32.0f);
 
