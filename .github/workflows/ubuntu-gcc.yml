@@ -180,8 +180,8 @@ jobs:
       shell: bash
       working-directory: TheForceEngine
       run: |
-        V=$(git describe --tags --match 'v[0-9]*' --abbrev=7 2>/dev/null || true)
-        V=${V#v}
+        V=$(git describe --tags --match 'v*' --abbrev=7 2>/dev/null || true)
+        V=${V#v}; V=${V#.}
         [ -n "$V" ] || V="0.0.0-$(git rev-parse --short HEAD)"
         echo "version=$V" >> "$GITHUB_OUTPUT"
 
