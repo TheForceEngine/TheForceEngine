@@ -103,6 +103,8 @@ This can be overridden by defining the `TFE_DATA_HOME` environment variable.
 
 All releases since 1.30.001 will now include a DMG package however packaging instructions are listed below. 
 
+**Note:** On some macOs devices you may need to check **Automatically size to fit on screen** checkbox under your application's General Info settings. This will fix the mouse cursor mismatch between what is shown on screen and what is activated.
+
 Prerequisites available via Homebrew:
 
 ```bash
