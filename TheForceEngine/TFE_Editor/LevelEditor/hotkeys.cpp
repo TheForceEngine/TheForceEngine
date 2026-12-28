@@ -226,6 +226,17 @@ namespace LevelEditor
 		"LEV_SHORTCUT_MODE_WALL",
 		"LEV_SHORTCUT_MODE_SECTOR",
 		"LEV_SHORTCUT_MODE_ENTITY",
+		// Sector Bool Modes
+		"LEV_SHORTCUT_BOOLMODE_INDEPENDENT",
+		"LEV_SHORTCUT_BOOLMODE_MERGE",
+		"LEV_SHORTCUT_BOOLMODE_SUBTRACT",
+		// Layers
+		"LEV_SHORTCUT_LAYER_UP",
+		"LEV_SHORTCUT_LAYER_DOWN",
+		"LEV_SHORTCUT_LAYER_ALL",
+		// Grid
+		"LEV_SHORTCUT_GRID_LARGER",
+		"LEV_SHORTCUT_GRID_SMALLER"
 	};
 	const char* c_shortcutDesc[] =
 	{
@@ -291,6 +302,14 @@ namespace LevelEditor
 		"Edit Mode - Wall/Surface",							// SHORTCUT_MODE_WALL
 		"Edit Mode - Sector",								// SHORTCUT_MODE_SECTOR
 		"Edit Mode - Entity",								// SHORTCUT_MODE_ENTITY
+		"Sector create mode: Independent",					// SHORTCUT_BOOLMODE_INDEPENDENT
+		"Sector create mode: Merge",						// SHORTCUT_BOOLMODE_MERGE
+		"Sector create mode: Subtract",						// SHORTCUT_BOOLMODE_SUBTRACT
+		"Layer up",											// SHORTCUT_LAYER_UP
+		"Layer down",										// SHORTCUT_LAYER_DOWN
+		"Toggle all layers",								// SHORTCUT_LAYER_ALL
+		"Grid size larger",									// SHORTCUT_GRID_LARGER
+		"Grid size smaller"									// SHORTCUT_GRID_SMALLER
 	};
 
 	static std::vector<KeyboardShortcut> s_keyboardShortcutList;
@@ -512,6 +531,14 @@ namespace LevelEditor
 		addKeyboardShortcut(SHORTCUT_MODE_WALL, KEY_W, KEYMOD_ALT);
 		addKeyboardShortcut(SHORTCUT_MODE_SECTOR, KEY_S, KEYMOD_ALT);
 		addKeyboardShortcut(SHORTCUT_MODE_ENTITY, KEY_E, KEYMOD_ALT);
+		addKeyboardShortcut(SHORTCUT_BOOLMODE_INDEPENDENT, KEY_F1);
+		addKeyboardShortcut(SHORTCUT_BOOLMODE_MERGE, KEY_F2);
+		addKeyboardShortcut(SHORTCUT_BOOLMODE_SUBTRACT, KEY_F3);
+		addKeyboardShortcut(SHORTCUT_LAYER_UP, KEY_KP_PLUS);
+		addKeyboardShortcut(SHORTCUT_LAYER_DOWN, KEY_KP_MINUS);
+		addKeyboardShortcut(SHORTCUT_LAYER_ALL, KEY_KP_MULTIPLY);
+		addKeyboardShortcut(SHORTCUT_GRID_LARGER, KEY_PAGEUP);
+		addKeyboardShortcut(SHORTCUT_GRID_SMALLER, KEY_PAGEDOWN);
 	}
 
 	bool isMouseInvertEnabled()
