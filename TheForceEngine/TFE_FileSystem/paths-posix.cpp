@@ -10,9 +10,11 @@
 #include <deque>
 #include <string>
 #include <SDL.h>
+#include <unistd.h>
 
 #ifdef __APPLE__
 #include <CoreServices/CoreServices.h>
+#include <mach-o/dyld.h>
 #endif
 
 namespace FileUtil {
@@ -425,4 +427,19 @@ namespace TFE_Paths
 			}
 		}
 	}
+
+    bool getProgramBinaryPath(char* binPath)
+    {
+        #ifdef __linux__
+        const char* procPath = "/proc/self/exe";
+        ssize_t rc = readlink(procPath, binPath, TFE_MAX_PATH);
+        if (rc > 0) { return true; }
+        #endif
+        #ifdef __APPLE__
+        uint32_t bufSize = (uint32_t)TFE_MAX_PATH;
+        int rc = _NSGetExecutablePath(binPath, &bufSize);
+        if (rc == 0) { return true; } 
+        #endif
+        return false;
+    }
 }

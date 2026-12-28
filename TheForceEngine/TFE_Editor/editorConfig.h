@@ -47,6 +47,7 @@ namespace TFE_Editor
 	};
 
 	bool configSetupRequired();
+	void setStartupDefaults();
 	bool loadConfig();
 	bool saveConfig();
 	bool configUi();

@@ -38,6 +38,7 @@ namespace TFE_Paths
 	// Platform specific executable path.
 	bool setRemasterDocsPath(GameID game);
 	bool setProgramPath();
+	bool getProgramBinaryPath(char* binPath);
 	// find a relative path in a TFE system directory. true if mapping was done.
 	bool mapSystemPath(char *path);
 	

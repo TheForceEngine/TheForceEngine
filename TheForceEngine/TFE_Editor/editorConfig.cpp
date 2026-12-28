@@ -52,6 +52,29 @@ namespace TFE_Editor
 		return setupRequired;
 	}
 
+	void setStartupDefaults()
+	{
+		// Set some sane defaults; the documents directory should do. If left blank, it attempts to create directories off the root volume.
+		char defaultEditorPath[TFE_MAX_PATH] = {0};
+		TFE_Paths::appendPath(PATH_USER_DOCUMENTS, "editor", defaultEditorPath);
+		if (FileUtil::makeDirectory(defaultEditorPath))
+		{
+			strcpy(s_editorConfig.editorPath, defaultEditorPath); // Temp files written here. May cause churn if this location is cloud synced?
+			strcpy(s_editorConfig.exportPath, defaultEditorPath);
+		}
+		else
+		{
+			TFE_System::logWrite(LOG_ERROR, "Editor", "setStartupDefaults() : Couldn't create EditorPath: %s", defaultEditorPath);
+		}
+
+		// Use self for the playtest engine
+		char binPath[TFE_MAX_PATH] = {0};
+		if (TFE_Paths::getProgramBinaryPath(binPath))
+		{
+			strcpy(s_editorConfig.darkForcesPort, binPath);
+		}
+	}
+
 	bool loadConfig()
 	{
 		char editorPath[TFE_MAX_PATH];

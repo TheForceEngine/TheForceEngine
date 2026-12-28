@@ -3263,7 +3263,11 @@ namespace LevelEditor
 			if (iconButton(c_toolbarIcon[0], toolbarTooltips[0], false))
 			{
 				commitCurEntityChanges();
+				#ifdef _WIN32
 				play();
+				#else
+				LE_WARNING("Playtest not supported from this operating system");
+				#endif
 			}
 			ImGui::SameLine(0.0f, 32.0f);
 
@@ -4733,6 +4737,13 @@ namespace LevelEditor
 			showMessageBox("Error", "You need to set a source port before you can test.\nOpen the Level menu and choose Test Options to set.");
 			return;
 		}
+
+		if (!FileUtil::directoryExists(s_editorConfig.editorPath))
+		{
+			LE_ERROR("Directory: %s not found. Check Editor Path configuration.", s_editorConfig.editorPath);
+			return; // Early out, as FileUtil::makeDirectory doesn't recursively add linked directories
+		}
+
 		// Fix-up any issues that may cause a crash.
 		fixupLevel();
 
