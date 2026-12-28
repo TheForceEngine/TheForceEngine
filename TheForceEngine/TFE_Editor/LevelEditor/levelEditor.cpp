@@ -2604,6 +2604,48 @@ namespace LevelEditor
 		{
 			alignGridToSelectedEdge();
 		}
+
+		// Sector bool mode
+		if (isShortcutPressed(SHORTCUT_BOOLMODE_INDEPENDENT))
+		{
+			s_geoEdit.boolMode = BMODE_SET;
+		}
+		else if (isShortcutPressed(SHORTCUT_BOOLMODE_MERGE))
+		{
+			s_geoEdit.boolMode = BMODE_MERGE;
+		}
+		else if (isShortcutPressed(SHORTCUT_BOOLMODE_SUBTRACT))
+		{
+			s_geoEdit.boolMode = BMODE_SUBTRACT;
+		}
+
+		// Layers
+		if (isShortcutPressed(SHORTCUT_LAYER_UP))
+		{
+			s_curLayer = std::min(s_curLayer + 1, s_level.layerRange[1]);
+			s_editFlags &= ~LEF_SHOW_ALL_LAYERS;
+		}
+		else if (isShortcutPressed(SHORTCUT_LAYER_DOWN))
+		{
+			s_curLayer = std::max(s_curLayer - 1, s_level.layerRange[0]);
+			s_editFlags &= ~LEF_SHOW_ALL_LAYERS;
+		}
+		else if (isShortcutPressed(SHORTCUT_LAYER_ALL))
+		{
+			s_editFlags ^= LEF_SHOW_ALL_LAYERS;
+		}
+
+		// Grid
+		if (isShortcutPressed(SHORTCUT_GRID_LARGER))
+		{
+			s_gridIndex = std::min(s_gridIndex + 1, (s32)TFE_ARRAYSIZE(c_gridSizes));
+			s_grid.size = c_gridSizeMap[s_gridIndex];
+		}
+		else if (isShortcutPressed(SHORTCUT_GRID_SMALLER))
+		{
+			s_gridIndex = std::max(s_gridIndex - 1, 0);
+			s_grid.size = c_gridSizeMap[s_gridIndex];
+		}
 	}
 		
 	EditorSector* sectorHoveredOrSelected()
